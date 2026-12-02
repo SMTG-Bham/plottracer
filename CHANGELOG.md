@@ -21,6 +21,8 @@
   such an axis are written with enough significant figures to show their
   variation. A scale factor and offset printed together, as `1e−7+1e4`, and
   offsets written as powers, as `+10³`, were ignored, giving wrong values.
+  `Axes` has the offsets as `x_offset` and `y_offset`, and `--metadata`
+  records them.
 - SVG files styled by `<style>` sheets and classes, as Adobe Illustrator,
   Inkscape's optimised SVG and R's svglite write them, are read with their
   colours. They were read with SVG's defaults, filled in black, so no curve
