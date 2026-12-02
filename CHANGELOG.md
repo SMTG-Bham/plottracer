@@ -36,6 +36,13 @@
   one panel's calibration, without a warning, and side-by-side panels were
   refused for a second y-axis. That refusal now says to use `--box` for a
   drawing, rather than to crop an image.
+- In an image, a colour drawn with markers alone, as in a scatter plot,
+  gives a point at the middle of each marker without options, and with `-n`
+  and `-c`, found as `-m` at the first marker that stands clear of other ink
+  finds them. A line was traced through a few of the markers, and the others
+  were dropped, without a warning. A colour that looks like markers alone but
+  cannot be read so, as when every marker has error bars, warns
+  `#1f77b4 looks like markers; give -m X,Y at one of them`.
 
 ## 0.2.0 (2026-11-26)
 

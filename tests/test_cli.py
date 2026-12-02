@@ -484,6 +484,100 @@ def test_reports_markers_ambiguous_hidden_or_missing(
     )
 
 
+def draw_scatter(
+    path: Path, *, errors: bool = False
+) -> tuple[npt.NDArray[np.float64], list[str], npt.NDArray[np.float64]]:
+    """Draw 40 markers scattered about a plot, as in #63, with error bars or not.
+
+    Returns:
+        The markers' points; the -p and -l options that place the corners of
+        the axes, so that the plot area is the axes'; and how many pixels a
+        unit spans, along x and y.
+    """
+    random = np.random.default_rng(1)
+    x, y = random.uniform(0, 10, 40), random.uniform(0, 5, 40)
+    figure = Figure(figsize=(6.4, 4))
+    axes = figure.subplots()
+    if errors:
+        axes.errorbar(x, y, yerr=0.3, fmt="o")
+    else:
+        axes.scatter(x, y)
+    figure.savefig(path, dpi=100)
+    (left, right), (bottom, top) = axes.get_xlim(), axes.get_ylim()
+    corners = [(left, bottom), (right, bottom), (left, top)]
+    options = []
+    for (across, up), (column, row) in zip(
+        corners, axes.transData.transform(corners), strict=True
+    ):
+        options += ["-p", f"{across:.9g},{up:.9g}", "-l", f"{column},{row}"]
+    scale = axes.transData.transform((1, 1)) - axes.transData.transform((0, 0))
+    return np.column_stack([x, y]), options, scale
+
+
+def scatter_errors(
+    text: str,
+    truth: npt.NDArray[np.float64],
+    scale: npt.NDArray[np.float64],
+    header: str = "x,y",
+) -> npt.NDArray[np.float64]:
+    """Return how far each marker lies from the nearest row of the output, in pixels.
+
+    The output's first two columns are x and y, and a unit spans ``scale``
+    pixels along each.
+    """
+    first, _, body = text.partition("\n")
+    assert first == header
+    data = np.genfromtxt(body.splitlines(), delimiter=",", ndmin=2)[:, :2]
+    assert len(data) == len(truth)
+    apart = np.linalg.norm((truth[:, None] - data[None]) * scale, axis=2)
+    return np.asarray(apart.min(axis=1))
+
+
+def test_reads_a_scatter_plot_a_row_per_marker(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Without options, as the markers alone are blobs of one size, scattered,
+    # not a curve through some of them (#63).
+    path = tmp_path / "scatter.png"
+    truth, _, scale = draw_scatter(path)
+
+    assert main([str(path)]) == 0
+
+    captured = capsys.readouterr()
+    assert "looks like markers" not in captured.err
+    # Within the pixel or so by which matplotlib moves markers onto whole
+    # pixels, and the tick labels read.
+    assert np.all(scatter_errors(captured.out, truth, scale) < 2)
+
+
+def test_reads_a_scatter_plot_with_error_bars_asked_for(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "scatter.png"
+    truth, corners, scale = draw_scatter(path)
+
+    assert main([str(path), *corners, "--error-bars"]) == 0
+
+    # The markers have no error bars, but are found all the same, each
+    # within the pixel each way by which matplotlib moves it onto whole pixels.
+    text = capsys.readouterr().out
+    assert np.all(scatter_errors(text, truth, scale, "x,y,y_low,y_high") < 1.5)
+
+
+def test_says_when_markers_alone_cannot_be_read_without_m(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Error bars on every marker leave none clear of them to take.
+    path = tmp_path / "errors.png"
+    _, corners, _ = draw_scatter(path, errors=True)
+
+    assert main([str(path), *corners]) == 0
+
+    assert capsys.readouterr().err == (
+        "plottracer: #1f77b4 looks like markers; give -m X,Y at one of them\n"
+    )
+
+
 def test_tells_curves_of_one_colour_apart_by_style(
     capsys: pytest.CaptureFixture[str],
 ) -> None:

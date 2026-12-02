@@ -812,20 +812,131 @@ def test_trace_series_tells_markers_from_a_line_through_them() -> None:
     assert_on(line, calibration, rising)
 
 
-def test_trace_series_gives_markers_alone_as_one_series() -> None:
+def scattered(
+    image: Image, count: int, seed: int = 1, colour: Colour = BLUE
+) -> list[Point]:
+    """Draw discs 9 pixels across scattered about a synthetic plot, as a scatter plot.
+
+    Returns:
+        The true pixel position of each disc's centre, sorted by x, then y.
+    """
+    random = np.random.default_rng(seed)
+    columns = random.integers(ORIGIN[0] + 15, WIDTH - 15, count)
+    rows = random.integers(15, to_row(ORIGIN[1]) - 15, count)
+    for column, row in zip(columns.tolist(), rows.tolist(), strict=True):
+        cv2.circle(image, (column, row), 4, colour, -1, cv2.LINE_AA)
+    # The centre of the pixel in column c and row r is at (c + 0.5, height - r - 0.5).
+    xs, ys = (columns + 0.5).tolist(), (HEIGHT - rows - 0.5).tolist()
+    return sorted(zip(xs, ys, strict=True))
+
+
+def test_trace_series_gives_markers_alone_a_point_each() -> None:
     image, calibration = synthetic_plot(curves=[])
     xs = np.arange(1.0, 10.0)
     heights = ORIGIN[1] + curve(xs) * PIXELS_PER_UNIT[1]
-    for x, height in zip(xs, heights, strict=True):
-        column = round(ORIGIN[0] + x * PIXELS_PER_UNIT[0])
-        cv2.circle(image, (column, to_row(float(height))), 4, BLUE, -1)
+    centres = [
+        (round(ORIGIN[0] + x * PIXELS_PER_UNIT[0]), to_row(float(height)))
+        for x, height in zip(xs, heights, strict=True)
+    ]
+    for centre in centres:
+        cv2.circle(image, centre, 4, BLUE, -1)
 
     ((series,),) = trace_series(image, [BLUE], calibration.origin)
 
     assert series.style == "markers"
-    np.testing.assert_array_equal(
-        series.points, trace_curves(image, [BLUE], calibration.origin)[0]
-    )
+    assert series.width == 9
+    # The centre of the pixel in column c and row r is at (c + 0.5, height - r - 0.5).
+    expected = [(column + 0.5, HEIGHT - row - 0.5) for column, row in centres]
+    np.testing.assert_allclose(series.points, expected, atol=0.1)
+    # The colour alone, and finding every series, give its markers too.
+    (pixels,) = trace_curves(image, [BLUE], calibration.origin)
+    np.testing.assert_array_equal(pixels, series.points)
+    (found,) = find_series(image, calibration.origin)
+    np.testing.assert_array_equal(found.points, series.points)
+
+
+def test_find_series_gives_scattered_markers_a_point_each() -> None:
+    # As in a scatter plot, some markers overlap, and the first from the
+    # left that stands clear of the others is taken to find them all.
+    image, calibration = synthetic_plot(curves=[])
+    centres = scattered(image, 40)
+
+    (series,) = find_series(image, calibration.origin)
+
+    assert series.style == "markers"
+    assert len(series.points) == len(centres)
+    np.testing.assert_allclose(series.points, centres, atol=0.5)
+
+
+def test_find_series_tells_scattered_markers_from_a_curve() -> None:
+    image, calibration = synthetic_plot(curves=[(BLACK, rising)])
+    centres = scattered(image, 25, seed=2)
+
+    found = find_series(image, calibration.origin)
+
+    markers = next(series for series in found if series.colour == BLUE)
+    assert markers.style == "markers"
+    np.testing.assert_allclose(markers.points, centres, atol=0.5)
+    line = next(series for series in found if series.colour == BLACK)
+    assert_on(line, calibration, rising)
+
+
+@pytest.mark.parametrize(
+    ("pattern", "style"), [((1, 6), "dotted"), ((1, 8), "dotted"), ((12, 8), "dashed")]
+)
+def test_trace_series_keeps_a_dotted_or_dashed_line_alone_a_line(
+    pattern: tuple[int, int], style: str
+) -> None:
+    # Its dots are blobs of one size too, but evenly spaced and close.
+    image, calibration = synthetic_plot(curves=[])
+    dashed(image, rising, pattern)
+
+    ((series,),) = trace_series(image, [BLACK], calibration.origin)
+
+    assert series.style == style
+    data = calibration.to_data(series.points)
+    np.testing.assert_allclose(data[:, 1], rising(data[:, 0]), atol=0.05)
+
+
+def test_markers_alone_needs_one_clear_of_other_ink() -> None:
+    # Each marker has a label beside it, so none can be taken alone.
+    image, calibration = synthetic_plot(curves=[])
+    centres = scattered(image, 12, seed=3)
+    for x, y in centres:
+        column, row = round(x - 0.5), round(HEIGHT - y - 0.5)
+        cv2.line(image, (column + 7, row), (column + 11, row), BLACK, 2)
+
+    with pytest.warns(
+        UserWarning, match=r"^#1f77b4 looks like markers; give -m X,Y at one of them$"
+    ):
+        ((series,),) = trace_series(image, [BLUE], calibration.origin)
+
+    assert len(series.points) > len(centres)  # as before, a point per column
+
+
+def test_markers_alone_must_explain_their_colour() -> None:
+    # Crosses among discs of the same colour, which the first disc taken
+    # does not find.
+    image, calibration = synthetic_plot(curves=[])
+    scattered(image, 12, seed=4)
+    for column in range(80, 380, 60):
+        cv2.line(image, (column - 5, 25), (column + 5, 25), BLUE, 2)
+        cv2.line(image, (column, 20), (column, 30), BLUE, 2)
+
+    with pytest.warns(UserWarning, match="#1f77b4 looks like markers"):
+        (series,) = find_series(image, calibration.origin)
+
+    assert len(series.points) > 12
+
+
+def test_markers_alone_too_faint_to_take_are_traced() -> None:
+    # As -m cannot take a marker so near the background either.
+    image, calibration = synthetic_plot(curves=[])
+    scattered(image, 12, seed=5, colour=PALE_BLUE)
+
+    (pixels,) = trace_curves(image, [PALE_BLUE], calibration.origin)
+
+    assert len(pixels) > 12
 
 
 def test_trace_curve_ignores_short_marks_beside_a_curve() -> None:

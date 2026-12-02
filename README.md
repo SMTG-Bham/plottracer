@@ -371,6 +371,15 @@ y-axis range in 99% of the columns. In a PDF file, likewise, a line in the
 colour of markers is a curve of its own unless it passes through the markers
 alone, as a line joining them does.
 
+A colour drawn with markers alone, as in a scatter plot, gives a point at the
+middle of each marker, in the style `markers`, without options and with `-n`
+or `-c`: the markers are found as [`-m`](#markers) finds them, from the first
+that stands clear of other ink. On a matplotlib scatter plot of 40 markers in
+one colour, two of them overlapping, all 40 are found, each within 0.05 pixels
+of its middle as drawn. A colour that looks like markers alone but cannot be
+read so, as when every marker has error bars, is traced as a curve, with a
+warning such as `#1f77b4 looks like markers; give -m X,Y at one of them`.
+
 ### Markers
 
 For a shared marker legend, give each key position in the original figure.
@@ -1506,7 +1515,16 @@ Reference objects carry their axis, pixel coordinate and calibrated value.
    cores lie deeper inside than half the line's width and 1.5 pixels more,
    taking the line's width to be the height that a quarter of the colour's
    runs reach. A colour with markers and a curve gives their middles as a
-   series of its own, before its curves. A curve inked
+   series of its own, before its curves. A colour draws markers alone if
+   most of its pixels are three or more separate blobs alike in area and
+   size, within a factor of 1.25, and round, as wide across as along within
+   a factor of two, unless they lie as a dotted line's dots do: three
+   quarters of them as far from the nearest as the median, within 15%, and
+   no more than three sizes apart. The first from the left with no ink
+   within its size of it is taken for a key's marker, as with `-m` below,
+   and the markers found are the colour's if they cover 90% of its pixels;
+   if not, or no blob stands clear, it is traced as a curve, with a
+   warning. A curve inked
    along 90% of its length is solid; otherwise it is dotted if three quarters
    of its dashes are at most two line widths long, less the width, dashed if
    three quarters are longer, and dashdot if neither.
@@ -1760,9 +1778,13 @@ this size can still be misread, including axis titles.
   fit, is left out; `-n`, or `-c` with the style `solid`, gives it. In an
   image, markers are told from a line of their colour only if they are
   filled and three or more, and at least 1.5 pixels thicker than half the
-  line: open markers and crosses are traced as part of the line, and a
-  colour of markers alone gives a point per column, as before, not one per
-  marker. A shape drawn only once is not taken for
+  line: open markers and crosses are traced as part of the line. A colour of
+  markers alone gives a point per marker only if one of them stands clear of
+  other ink and they explain the colour: markers that all carry error bars,
+  or that share their colour with a line or with markers of another shape,
+  are traced as a curve, with a warning to give `-m`. Markers alone spaced
+  evenly and close together, as along a level line, are traced as a dotted
+  line. A shape drawn only once is not taken for
   a marker, markers each in a colour of their own, as a colour map draws
   them, make series of one point each, and a marker with a text level with it
   close by, right of and above the axes, is taken for a legend's key.

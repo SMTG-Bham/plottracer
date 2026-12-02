@@ -82,6 +82,12 @@ _DOT_GAP = 3  # the dots of a curve lie this many line widths apart or less
 _MARKER_DEPTH = 1.5  # markers reach this many pixels deeper than half a line or more
 _MARKER_SIZES = 2  # markers are within this factor of their median size
 _MIN_MARKERS = 3  # a colour draws markers if it has this many or more
+_ALIKE_BLOBS = 1.25  # blobs within this factor of the median's area and size are alike
+_ROUND = 0.5  # a round blob is this many times as wide across as along, or more
+_LONE_SHARE = 0.5  # markers alone hold this fraction of their colour's pixels or more
+_EVEN = 0.15  # blobs this fraction or less from their usual spacing are evenly spaced
+_EVEN_SHARE = 0.75  # and the dashes or dots of a line this fraction of them, or more
+_COVERED = 0.9  # markers alone cover this fraction of their colour's pixels or more
 _THIN = 0.25  # this share of a curve's runs, or more, are no taller than its line
 _FRAME_SIDE = 0.05  # frame lines span this fraction of the plot's shorter side
 _FRAME_CONTRAST = 32  # its lines differ from the background by this much or more
@@ -182,6 +188,24 @@ class _Box:
     def turned(self) -> _Box:
         """Return this box in the image turned over its diagonal, rows for columns."""
         return _Box(self.left, self.right, self.top, self.bottom)
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class _Area:
+    """The plot area of an image, as ``_masks`` finds it, to look for markers in.
+
+    Attributes:
+        image: The image.
+        origin: Pixel position where the axes cross, measured from the
+            bottom-left corner.
+        ink: Where the plot area has ink of any colour.
+        corner: The left column and top row of the plot area in the image.
+    """
+
+    image: Image
+    origin: Point
+    ink: npt.NDArray[np.bool_]
+    corner: tuple[int, int]
 
 
 def load_image(path: str | os.PathLike[str]) -> Image:
@@ -425,7 +449,9 @@ def trace_curves(
     pull the curve away from its points. Each image column gives one
     point for each branch of a curve that crosses it, at the median height of
     the branch's pixels there, so both sides of a loop are traced. See
-    ``_follow`` for what a branch is.
+    ``_follow`` for what a branch is. A colour that draws markers alone, as
+    in a scatter plot, gives a point at the middle of each marker instead,
+    as ``_markers_alone`` finds them.
 
     Args:
         image: Colour image of a plot.
@@ -442,16 +468,23 @@ def trace_curves(
 
     Warns:
         UserWarning: If a curve crosses most columns more than once, as
-            several curves of one colour do, or a loop.
+            several curves of one colour do, or a loop; or if a colour looks
+            like markers alone, but they cannot be found so.
 
     Raises:
         ValueError: If no curve has one of the colours, two of them match the
             same curve, or one fills areas.
     """
     image = without_objects(image, objects)
-    masks, _, _, left, top = _masks(image, colours, origin)
+    masks, found, ink, left, top = _masks(image, colours, origin)
     height = image.shape[0]
-    curves = [_follow(in_colour, left, top, height) for in_colour in masks]
+    area = _Area(image, origin, ink, (left, top))
+    curves = []
+    for in_colour, colour in zip(masks, found, strict=True):
+        alone = _markers_alone(area, in_colour, colour)
+        curves.append(
+            _follow(in_colour, left, top, height) if alone is None else alone[0].points
+        )
     for colour, points in zip(colours, curves, strict=True):
         _, crossings = np.unique(points[:, 0], return_counts=True)
         times = int(np.median(crossings))
@@ -479,9 +512,11 @@ def trace_series(
     of its own, with its style, by ``_style``, and the width of its line, by
     ``_line_width``.
 
-    A colour with one curve, or none, as markers alone draw, gives one
-    series, of the points that ``trace_curves`` gives, in the style of its
-    curve, or ``"markers"``.
+    A colour that draws markers alone, as in a scatter plot, gives one
+    series in the style ``"markers"``, of the middles of its markers, as
+    ``_markers_alone`` finds them. Another colour with one curve, or none,
+    gives one series, of the points that ``trace_curves`` gives, in the
+    style of its curve, or ``"markers"``.
 
     Args:
         image: Colour image of a plot.
@@ -497,14 +532,18 @@ def trace_series(
         points are the pixel ``(x, y)`` coordinates of pixel centres,
         measured from the bottom-left corner and sorted by x, then y.
 
+    Warns:
+        UserWarning: If a colour looks like markers alone, but they cannot be
+            found so, as ``_markers_alone`` finds them.
+
     Raises:
         ValueError: If no curve has one of the colours, two of them match the
             same curve, or one fills areas.
     """
     masks, found, ink, left, top = _masks(image, colours, origin)
-    height = image.shape[0]
+    area = _Area(image, origin, ink, (left, top))
     return [
-        [series for series, _ in _styled(in_colour, colour, ink, (left, top), height)]
+        [series for series, _ in _drawn(area, in_colour, colour)]
         for in_colour, colour in zip(masks, found, strict=True)
     ]
 
@@ -526,12 +565,16 @@ def find_series(image: Image, origin: Point = (0, 0)) -> list[Series]:
         each colour's in the order ``trace_series`` gives them, come in among
         them by their pixels, counting those of a run of pixels that curves
         share a share each, the most first.
+
+    Warns:
+        UserWarning: If a colour looks like markers alone, but they cannot be
+            found so, as ``_markers_alone`` finds them.
     """
     colours = _curve_colours(image, origin)
     masks, found, ink, left, top = _masks(image, colours, origin)
-    height = image.shape[0]
+    area = _Area(image, origin, ink, (left, top))
     styled = [
-        _styled(in_colour, colour, ink, (left, top), height)
+        _drawn(area, in_colour, colour)
         for in_colour, colour in zip(masks, found, strict=True)
     ]
     queues = [[pairs[0] for pairs in styled if len(pairs) == 1]]
@@ -595,6 +638,8 @@ class _Key:
         size: The most pixels the marker spans either way.
         row: The row of the key's position, measured in the plot area.
         column: The column of the key's position.
+        legend: Whether the key lies in a legend, so that what lies on it is
+            not a marker, or is one of the markers in the plot.
     """
 
     shape: npt.NDArray[np.float32]
@@ -603,6 +648,7 @@ class _Key:
     size: int
     row: float
     column: float
+    legend: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -715,7 +761,31 @@ def find_marker_series(
     Raises:
         ValueError: If there is no marker at a key, or there is no plot area.
     """
-    offsets = _offsets(image if key_image is None else key_image)
+    keyed = (image if key_image is None else key_image, offset)
+    return _marker_series(image, keys, origin, keyed, legend=True)[0]
+
+
+def _marker_series(
+    image: Image,
+    keys: Sequence[Point],
+    origin: Point,
+    keyed: tuple[Image, Point],
+    *,
+    legend: bool,
+) -> tuple[list[MarkerSeries], list[_Marker]]:
+    """Find the markers of each series, as ``find_marker_series`` finds them.
+
+    ``keyed`` holds the image that the keys lie in, and the bottom-left
+    position of ``image`` in it. Unless ``legend``, the keys are markers in
+    the plot, and are found as the others are, rather than left out as a
+    legend's.
+
+    Returns:
+        The markers of each key's series, as ``find_marker_series`` gives
+        them, and every marker found, placed in the plot area.
+    """
+    key_image, offset = keyed
+    offsets = _offsets(key_image)
     palette, colours = _key_palette([_key_colour(offsets, key) for key in keys])
     levels = _ink_levels(offsets, palette)
     shapes = [
@@ -732,6 +802,7 @@ def find_marker_series(
             max(shape.shape) - 2,
             height - top - (y - offset[1]) - 0.5,
             x - offset[0] - left - 0.5,
+            legend,
         )
         for (shape, mask), colour, (x, y) in zip(shapes, colours, keys, strict=True)
     ]
@@ -768,7 +839,152 @@ def find_marker_series(
                 ).reshape(-1, 2),
             )
         )
-    return series
+    return series, markers
+
+
+def _markers_alone(
+    area: _Area, in_colour: npt.NDArray[np.bool_], colour: Colour
+) -> tuple[Series, float] | None:
+    """Return the markers of a colour, a point each, if it draws markers alone.
+
+    It does if its pixels, less specks, are mostly separate blobs of one
+    size and shape: ``_MIN_MARKERS`` or more round ones, by ``_round``,
+    within ``_ALIKE_BLOBS`` of the median blob's area and size, holding
+    ``_LONE_SHARE`` of the pixels or more, and not lying as the dashes or
+    dots of a line do, by ``_dashes``, specks and all. The first
+    of them from the left with no other ink within its size of it, of any
+    colour, is taken for a key's marker, as ``-m`` takes one, and the
+    markers are found as ``find_marker_series`` finds them, that one too,
+    unless its ink is too faint for that. They must cover ``_COVERED`` of
+    the colour's pixels, with a pixel around them, or the colour draws
+    something else as well, such as a line or markers of another shape.
+
+    ``in_colour`` holds the pixels of the colour in the plot area, as
+    ``_masks`` gives them.
+
+    Returns:
+        The markers, as a series in the style ``"markers"``, sized by the
+        median blob's, and how many pixels the colour has; or None if it
+        does not draw markers alone.
+
+    Warns:
+        UserWarning: If the colour looks like markers, but none of them stands
+            clear of other ink, or those found leave much of it uncovered.
+    """
+    in_curve = _without_specks(in_colour)
+    labelled = cv2.connectedComponentsWithStats(in_curve.astype(np.uint8))
+    blobs, stats = (np.asarray(part, dtype=np.intp) for part in labelled[1:3])
+    middles = np.asarray(labelled[3], dtype=np.float64)
+    areas = stats[1:, cv2.CC_STAT_AREA]
+    sizes = stats[1:, [cv2.CC_STAT_WIDTH, cv2.CC_STAT_HEIGHT]].max(axis=1)
+    if len(areas) < _MIN_MARKERS:
+        return None
+    alike = _within(areas, _ALIKE_BLOBS) & _within(sizes, _ALIKE_BLOBS) & _round(blobs)
+    if (
+        np.count_nonzero(alike) < _MIN_MARKERS
+        or areas[alike].sum() < _LONE_SHARE * areas.sum()
+    ):
+        return None
+    size = float(np.median(sizes[alike]))
+    # Specks count among the pieces, as the faintest dots of a line are.
+    pieces = cv2.connectedComponentsWithStats(in_colour.astype(np.uint8))[3][1:]
+    if _dashes(np.asarray(pieces, dtype=np.float64), size):
+        return None
+    pixels = float(np.count_nonzero(in_curve))
+    clear = [
+        label
+        for label in sorted(
+            (np.flatnonzero(alike) + 1).tolist(), key=lambda one: tuple(stats[one, :2])
+        )
+        if _clear(blobs, area.ink, stats[label], label)
+    ]
+    if clear:
+        # The centre of the pixel in column c and row r is at
+        # (c + 0.5, height - r - 0.5).
+        column, row = middles[clear[0]] + area.corner
+        key = (column + 0.5, area.image.shape[0] - row - 0.5)
+        try:
+            (series,), markers = _marker_series(
+                area.image, [key], area.origin, (area.image, (0, 0)), legend=False
+            )
+        except ValueError:  # its ink is too faint to take, with -m too
+            return None
+        uncovered = in_curve & ~_footprints(in_curve.shape, markers)
+        if np.count_nonzero(uncovered) <= (1 - _COVERED) * pixels:
+            return Series(colour, "markers", size, series.points), pixels
+    message = f"#{bytes(colour).hex()} looks like markers; give -m X,Y at one of them"
+    warnings.warn(message, stacklevel=2)
+    return None
+
+
+def _clear(
+    blobs: npt.NDArray[np.integer],
+    ink: npt.NDArray[np.bool_],
+    box: npt.NDArray[np.integer],
+    label: int,
+) -> bool:
+    """Return whether a blob stands clear of other ink, by its size or more.
+
+    ``blobs`` labels the blobs, ``ink`` is where there is ink of any colour,
+    and ``box`` holds the blob's left column, top row, width and height.
+    """
+    left, top, width, height = (int(edge) for edge in box[:4])
+    reach = max(width, height)
+    around = (
+        slice(max(top - reach, 0), top + height + reach),
+        slice(max(left - reach, 0), left + width + reach),
+    )
+    return bool(np.all(~ink[around] | (blobs[around] == label)))
+
+
+def _round(blobs: npt.NDArray[np.integer]) -> npt.NDArray[np.bool_]:
+    """Return which of the blobs that ``blobs`` numbers from 1 are round.
+
+    A blob is round if the spread of its pixels across the way it is
+    longest is ``_ROUND`` of that along it or more, by its second moments,
+    as for a disc, a ring, a square or a cross, but not a dash or a piece of
+    a curve.
+    """
+    rows, columns = np.nonzero(blobs)
+    labels = blobs[rows, columns]
+    count = int(blobs.max()) + 1
+    pixels = np.bincount(labels, minlength=count)[1:]
+    sums = [
+        np.bincount(labels, values, minlength=count)[1:] / pixels
+        for values in (rows, columns, rows * rows, columns * columns, rows * columns)
+    ]
+    row, column, rows_squared, columns_squared, product = sums
+    down, across = rows_squared - row**2, columns_squared - column**2
+    skew = product - row * column
+    middle = (down + across) / 2
+    spread = np.sqrt(((down - across) / 2) ** 2 + skew**2)
+    return np.asarray(middle - spread >= _ROUND**2 * (middle + spread))
+
+
+def _within(values: npt.NDArray[np.intp], factor: float) -> npt.NDArray[np.bool_]:
+    """Return which values lie within a factor of their median, either way."""
+    median = float(np.median(values))
+    return np.asarray((values <= factor * median) & (values * factor >= median))
+
+
+def _dashes(middles: npt.NDArray[np.float64], size: float) -> bool:
+    """Return whether blobs lie as the dashes or dots of a line do.
+
+    They do if they are evenly spaced, ``_EVEN_SHARE`` of them or more lying
+    within ``_EVEN`` of the median distance from the middle of one to the
+    middle of the nearest other, and close, the median gap between them, less
+    their ``size``, at most ``_DOT_GAP`` times their size. Markers scattered
+    about a plot lie all distances apart, and those along a line of markers
+    alone, further apart, or less evenly spaced as it climbs and falls.
+    """
+    points = middles.astype(np.float32)
+    distances, _ = cv2.batchDistance(
+        points, points, cv2.CV_32F, normType=cv2.NORM_L2, K=2
+    )
+    nearest = distances[:, 1]  # the first is to the blob itself
+    usual = float(np.median(nearest))
+    even = np.mean(np.abs(nearest - usual) <= _EVEN * usual)
+    return bool(even >= _EVEN_SHARE and usual - size <= _DOT_GAP * size)
 
 
 def _masks(
@@ -2234,6 +2450,21 @@ def _place(
         track.pixels += len(run) / len(tracks)
 
 
+def _drawn(
+    area: _Area, in_colour: npt.NDArray[np.bool_], colour: Colour
+) -> list[tuple[Series, float]]:
+    """Return the series of a colour, most pixels first, with their pixels.
+
+    That is its markers, if it draws markers alone, by ``_markers_alone``,
+    or else its curves, by ``_styled``. ``in_colour`` holds its pixels in
+    the plot area.
+    """
+    alone = _markers_alone(area, in_colour, colour)
+    if alone is not None:
+        return [alone]
+    return _styled(in_colour, colour, area.ink, area.corner, area.image.shape[0])
+
+
 def _styled(
     in_colour: npt.NDArray[np.bool_],
     colour: Colour,
@@ -2829,9 +3060,10 @@ def _near(
 
 
 def _at_key(found: Sequence[_Key], row: float, column: float) -> bool:
-    """Return whether a place lies on a key, closer than its marker's size."""
+    """Return whether a place lies on a legend's key, closer than its marker's size."""
     return any(
-        math.dist((row, column), (key.row, key.column)) < key.size for key in found
+        key.legend and math.dist((row, column), (key.row, key.column)) < key.size
+        for key in found
     )
 
 

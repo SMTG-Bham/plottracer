@@ -969,12 +969,9 @@ def _trace(
         styles = [selector.style for selector in selectors]
         colours = _distinct(inks)
     else:
-        found = _found(
-            find_series(traced, origin),
-            arguments,
-            plot.name,
-            lambda: _left_out(traced, origin),
-        )
+        with _warnings_printed(_prefix(plot.name), arguments.record):
+            every = find_series(traced, origin)
+        found = _found(every, arguments, plot.name, lambda: _left_out(traced, origin))
         curves = [series.points for series in found]
         inks = [series.colour for series in found]
         styles = [series.style for series in found]
@@ -990,9 +987,10 @@ def _trace(
         )
     elif arguments.error_bars:
         bars = _bars_by_colour(traced, inks, origin)
-        # A series of markers gives the middles that their bars run from.
+        # A series of markers gives the middles that their bars run from, if
+        # its markers are filled, as the bars are found through them.
         curves = [
-            series.points if style == "markers" else curve
+            series.points if style == "markers" and len(series.points) else curve
             for curve, series, style in zip(curves, bars, styles, strict=True)
         ]
     ranges = (
