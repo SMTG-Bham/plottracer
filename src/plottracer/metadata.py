@@ -6,7 +6,7 @@ import math
 import platform
 import shlex
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from importlib import metadata
 from pathlib import Path
@@ -21,12 +21,17 @@ from .digitize import Image
 
 @dataclass
 class AxisRecord:
-    """The observed ticks as (value, position) pairs and their largest fit residual."""
+    """The observed ticks as (value, position) pairs and their largest fit residual.
+
+    ``offset`` is the offset printed beside the axis, such as +1e3, which the
+    tick values include, or 0.
+    """
 
     title: str | None
     log: bool
     ticks: list[tuple[float, float]]
     residual_px: float
+    offset: float = 0.0
 
 
 @dataclass
@@ -145,28 +150,36 @@ def calibration_record(
     if axes:
         xs, ys = list(axes.x_ticks), list(axes.y_ticks)
         titles = axes.x_title, axes.y_title
+        offsets = axes.x_offset, axes.y_offset
     else:
         xs = [(p[0], d[0]) for p, d in zip(pixels, points, strict=True)]
         ys = [(p[1], d[1]) for p, d in zip(pixels, points, strict=True)]
         titles = None, None
+        offsets = 0.0, 0.0
     return {
         "source": source,
         "x": asdict(
-            _axis(
-                xs,
-                titles[0],
-                calibration.x_log,
-                calibration.x_scale,
-                calibration.x_offset,
+            replace(
+                _axis(
+                    xs,
+                    titles[0],
+                    calibration.x_log,
+                    calibration.x_scale,
+                    calibration.x_offset,
+                ),
+                offset=offsets[0],
             )
         ),
         "y": asdict(
-            _axis(
-                ys,
-                titles[1],
-                calibration.y_log,
-                calibration.y_scale,
-                calibration.y_offset,
+            replace(
+                _axis(
+                    ys,
+                    titles[1],
+                    calibration.y_log,
+                    calibration.y_scale,
+                    calibration.y_offset,
+                ),
+                offset=offsets[1],
             )
         ),
     }
@@ -208,7 +221,8 @@ def recorded_axes(path: Path, image: Path) -> tuple[Axes, Region]:
             )
             for row in entry["region"].get("legend", [])
         ]
-        return Axes(fit, xs, ys, x["title"], y["title"]), region
+        offsets = (float(axis.get("offset", 0.0)) for axis in (x, y))
+        return Axes(fit, xs, ys, x["title"], y["title"], *offsets), region
     except (StopIteration, KeyError, TypeError, IndexError, ValueError) as error:
         msg = f"{path} has no valid single-plot calibration for {image}"
         raise ValueError(msg) from error

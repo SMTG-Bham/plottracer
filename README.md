@@ -596,8 +596,13 @@ work as before.
   that axis's tick values. Above the y-axis, it may lie beside the top half
   of the topmost tick label, as matplotlib prints it when that tick is at the
   top of the axis. Text elsewhere that looks like one, such as a legend entry,
-  or the scale factor above the y-axis of a plot below, does not. An axis
-  offset, such as `+1e3`, cannot be read.
+  or the scale factor above the y-axis of a plot below, does not.
+- An offset printed there, such as `+1e3`, is added to that axis's tick
+  values, after any scale factor, which matplotlib prints before it, as in
+  `1e−7+1e4`. plottracer prints the offset after the ticks, as in
+  `y-axis with ticks at 0.0005, …, 0.0025, offset +1000`, and writes that
+  axis's values with as many more significant figures as they need to show
+  their variation, up to 15, rather than the usual six.
 - A power of ten in an axis title, after a bracket or a slash, as in
   `Current (×10⁻³ A)`, `Count (×10³)` or `Energy / 10³ J`, says the axis is in
   units of that power, so it multiplies the tick values too, and is left out

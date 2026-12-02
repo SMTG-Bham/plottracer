@@ -1647,11 +1647,46 @@ def test_ignores_text_like_scale_factors_in_the_plot(
     assert [value for _, value in found.y_ticks] == [0, 1, 2]
 
 
-def test_refuses_offsets(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_adds_offsets(monkeypatch: pytest.MonkeyPatch) -> None:
+    labels = [*x_labels(["0", "1", "2"]), *y_labels(["0", "1", "2"])]
+    above_y_axis = text("+1e3", 60, 290)
+    beside_x_axis = text("\N{MINUS SIGN}5e\N{MINUS SIGN}1", 360, 30)
+
+    found = read(monkeypatch, [*labels, above_y_axis, beside_x_axis])
+
+    assert [value for _, value in found.x_ticks] == [-0.5, 0.5, 1.5]
+    assert [value for _, value in found.y_ticks] == [1000, 1001, 1002]
+    assert (found.x_offset, found.y_offset) == (-0.5, 1000)
+    assert found.x_title is None  # the offset is not a title
+
+
+@pytest.mark.parametrize(
+    ("printed", "scale", "offset"),
+    [
+        ("1e\N{MINUS SIGN}7+1e4", 1e-7, 1e4),  # matplotlib's scale, then offset
+        ("1e\N{MINUS SIGN}6\N{MINUS SIGN}4.999e\N{MINUS SIGN}2", 1e-6, -0.04999),
+        ("+10\N{SUPERSCRIPT THREE}", 1, 1000),  # as mathtext writes 1e3
+        ("+1.5\N{MULTIPLICATION SIGN}10\N{SUPERSCRIPT THREE}", 1, 1500),
+    ],
+)
+def test_adds_offsets_after_scale_factors(
+    monkeypatch: pytest.MonkeyPatch, printed: str, scale: float, offset: float
+) -> None:
     labels = [*x_labels(["0", "1", "2"]), *y_labels(["0", "1", "2"])]
 
-    with pytest.raises(ValueError, match=r"ticks are offset by \+1e3"):
-        read(monkeypatch, [*labels, text("+1e3", 60, 290)])
+    found = read(monkeypatch, [*labels, text(printed, 60, 290, width=60)])
+
+    assert [value for _, value in found.y_ticks] == pytest.approx(
+        [offset, scale + offset, 2 * scale + offset], rel=1e-15
+    )
+    assert found.y_offset == offset
+
+
+def test_refuses_offsets_it_cannot_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    labels = [*x_labels(["0", "1", "2"]), *y_labels(["0", "1", "2"])]
+
+    with pytest.raises(ValueError, match=r"ticks are offset by \+1e3\.$"):
+        read(monkeypatch, [*labels, text("+1e3.", 60, 290)])
 
 
 def test_reads_the_nearest_titles(monkeypatch: pytest.MonkeyPatch) -> None:

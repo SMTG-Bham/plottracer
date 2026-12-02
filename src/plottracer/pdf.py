@@ -16,7 +16,6 @@ import numpy.typing as npt
 from . import legends, pdf_figures
 from .axes import (
     _LINE_COVER,
-    _SCALE,
     _SNAP_REACH,
     Axes,
     _beyond,
@@ -30,6 +29,7 @@ from .axes import (
     _number,
     _reading,
     _scales,
+    _scaling,
     _Text,
     _title,
     _transposed,
@@ -420,8 +420,9 @@ def read_pdf_axes(drawing: Drawing) -> Axes:
 
     Raises:
         ValueError: If an axis has too few tick labels in line, or has them
-            on the far side of the plot, an offset to add to its tick values,
-            or the plot has a second y-axis, on the right, with other values.
+            on the far side of the plot, text where its offset would be that
+            does not read as one, or the plot has a second y-axis, on the
+            right, with other values.
     """
     texts = list(drawing.texts)
     if _decimal_comma(texts):
@@ -464,8 +465,10 @@ def read_pdf_axes(drawing: Drawing) -> Axes:
     words = _without_second_lines(
         [text for text in texts if text not in {*x_labels, *y_labels}], x_labels
     )
-    x_scale, y_scale = _scales(words, origin, x_labels, y_labels)
-    words = [word for word in words if not _SCALE.fullmatch(word.plain)]
+    (x_scale, x_offset), (y_scale, y_offset) = _scales(
+        words, origin, x_labels, y_labels
+    )
+    words = [word for word in words if not _scaling(word)]
     end = x_axis[1] if x_axis else max(t.right for t in x_labels)
     top = y_axis[1] if y_axis else max(t.top for t in y_labels)
     x_span = (origin[0], max(end, x_labels[-1].right))
@@ -473,18 +476,26 @@ def read_pdf_axes(drawing: Drawing) -> Axes:
     x_title, x_factor = _factor(_x_title(words, x_labels, x_span))
     y_title, y_factor = _factor(_y_title(words, y_labels, y_span))
     x_ticks = tuple(
-        (float(position), value * x_scale * x_factor)
+        (float(position), (value * x_scale + x_offset) * x_factor)
         for position, value in zip(x_positions, x_values, strict=True)
     )
     y_ticks = tuple(
-        (float(position), value * y_scale * y_factor)
+        (float(position), (value * y_scale + y_offset) * y_factor)
         for position, value in zip(y_positions, y_values, strict=True)
     )
     calibration = Calibration.from_ticks(
         x_ticks, y_ticks, origin, x_log=x_log, y_log=y_log
     )
     _check_one_y_axis(numbers, end, calibration, None, height)
-    return Axes(calibration, x_ticks, y_ticks, x_title, y_title)
+    return Axes(
+        calibration,
+        x_ticks,
+        y_ticks,
+        x_title,
+        y_title,
+        x_offset * x_factor,
+        y_offset * y_factor,
+    )
 
 
 def find_pdf_colours(

@@ -16,6 +16,11 @@
   tick labels lie only on top, is refused with a message that names the side.
   The first wrote a CSV that started in the middle of the plot, and the
   second blamed the y-axis.
+- Axis offsets, such as `+1e3` above the y-axis, are added to the tick
+  values instead of being refused, and printed after the ticks. The values of
+  such an axis are written with enough significant figures to show their
+  variation. A scale factor and offset printed together, as `1e−7+1e4`, and
+  offsets written as powers, as `+10³`, were ignored, giving wrong values.
 
 ## 0.2.0 (2026-11-26)
 

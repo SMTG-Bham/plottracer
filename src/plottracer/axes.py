@@ -62,7 +62,11 @@ _POWER = re.compile(  # 10^2, 10^{2}, 10-2, 2x10^2 or 2^5: a power, as OCR reads
 )
 _DIGITS = re.compile(r"\d+(?:\.\d+)?")  # 25, or 2^5 read without its superscript
 _SCALE = re.compile(r"(?:1e|[x\u00d7]10\^?)([+-]?\d+)")  # 1e-5 or 10 to the -5
-_OFFSET = re.compile(r"[+-].*\d(?:e|[x\u00d7]10).*")  # +1e3, added to the ticks
+_OFFSET = re.compile(  # +1e3, -4.5x10^-2 or +10^3, after any scale factor
+    r"(?:(?:1e|[x\u00d7]10\^?)([+-]?\d+))?"
+    r"([+-])(?:(\d+(?:\.\d*)?|\.\d+)(?:e|[x\u00d7]10\^?)|10\^)([+-]?\d+)"
+)
+_OFFSET_LIKE = re.compile(r"[+-].*\d(?:e|[x\u00d7]10).*")  # one not read as above
 _TITLE_FACTOR = re.compile(  # a power of ten after a bracket or slash, as in (x10^-3 A)
     r"([(\[/]\s*)(?:[x\u00d7]\s?)?10"
     r"(?:\^\{?([+-]?\d+)\}?|([\u207a\u207b]?[\u2070\u00b9\u00b2\u00b3\u2074-\u2079]+))\s*"
@@ -107,6 +111,9 @@ class Axes:
             bottom to top.
         x_title: The title of the x-axis, or None if there is none.
         y_title: The title of the y-axis, or None if there is none.
+        x_offset: The offset printed beside the x-axis, such as +1e3, which
+            the values of its ticks include, or 0 if there is none.
+        y_offset: The offset printed beside the y-axis, as for the x-axis.
     """
 
     calibration: Calibration
@@ -114,6 +121,8 @@ class Axes:
     y_ticks: tuple[Tick, ...]
     x_title: str | None
     y_title: str | None
+    x_offset: float = 0.0
+    y_offset: float = 0.0
 
 
 class _NoTicksError(ValueError):
@@ -182,7 +191,8 @@ def read_axes(image: Image) -> Axes:
     whose values are off the even steps that the others take.
     Each tick lies at the middle of its label. A scale factor printed where
     plotting libraries put one, such as ``1e-5`` above the y-axis or below
-    the right end of the x-axis, multiplies the values of its axis's ticks.
+    the right end of the x-axis, multiplies the values of its axis's ticks,
+    and an offset printed there, such as +1e3, is added to them.
 
     Numbers may have decimal points and thousands separators of commas or
     spaces, or decimal commas and thousands separators of points or spaces.
@@ -254,8 +264,8 @@ def read_axes(image: Image) -> Axes:
         ModuleNotFoundError: If the ``ocr`` extra is not installed.
         ValueError: If an axis has too few tick labels in line, or read
             whole, or has them on the far side of the plot, as ``_y_column``
-            finds, an offset to add to its tick values, or the plot has a
-            second y-axis, on the right, with other values.
+            finds, text where its offset would be that does not read as one,
+            or the plot has a second y-axis, on the right, with other values.
     """
     return _read_axes(image, _read_text(image))
 
@@ -327,14 +337,16 @@ def _fit_axes(image: Image, texts: list[_Text], ink: npt.NDArray[np.uint8]) -> A
     words = _without_second_lines(
         [text for text in texts if text not in {*x_labels, *y_labels}], x_labels
     )
-    x_scale, y_scale = _scales(words, origin, x_labels, y_labels)
-    words = [word for word in words if not _SCALE.fullmatch(word.plain)]
+    (x_scale, x_offset), (y_scale, y_offset) = _scales(
+        words, origin, x_labels, y_labels
+    )
+    words = [word for word in words if not _scaling(word)]
     x_ticks = tuple(
-        (float(pixel), value * x_scale)
+        (float(pixel), value * x_scale + x_offset)
         for pixel, value in zip(x_pixels, x_values, strict=True)
     )
     y_ticks = tuple(
-        (float(pixel), value * y_scale)
+        (float(pixel), value * y_scale + y_offset)
         for pixel, value in zip(y_pixels, y_values, strict=True)
     )
     calibration = Calibration.from_ticks(
@@ -361,6 +373,8 @@ def _fit_axes(image: Image, texts: list[_Text], ink: npt.NDArray[np.uint8]) -> A
         y_ticks,
         x_title,
         y_title,
+        x_offset * x_factor,
+        y_offset * y_factor,
     )
 
 
@@ -1645,8 +1659,8 @@ def _scales(
     origin: Point,
     x_labels: Sequence[_Text],
     y_labels: Sequence[_Text],
-) -> tuple[float, float]:
-    """Return the scale factors printed beside the x and y axes, or 1.
+) -> tuple[tuple[float, float], tuple[float, float]]:
+    """Return the scale factor and offset printed beside each axis, or 1 and 0.
 
     Plotting libraries print the y-axis's scale factor or offset above its
     tick labels, starting at the axis, and the x-axis's below the axis,
@@ -1654,11 +1668,18 @@ def _scales(
     label, but beside its top half if that label's tick is at the top of the
     axis. Text elsewhere that looks like one, such as a legend entry of
     1e-3, or the y-axis's scale factor of a plot below, is not one.
+
+    An offset, such as +1e3, is added to the tick values after the scale
+    factor, which matplotlib prints before it, as in 1e-7+1e4.
+
+    Raises:
+        ValueError: If the text there looks like an offset but does not read
+            as one.
     """
     top = max(label.y for label in y_labels)
     middle = (x_labels[0].x + x_labels[-1].x) / 2
     reach = origin[0] + np.median([label.top - label.bottom for label in y_labels])
-    scales = [1.0, 1.0]
+    scales = [(1.0, 0.0), (1.0, 0.0)]
     for word in words:
         if word.y < origin[1] and word.x > middle:
             axis = 0
@@ -1667,11 +1688,20 @@ def _scales(
         else:
             continue
         if match := _SCALE.fullmatch(word.plain):
-            scales[axis] = 10.0 ** int(match[1])
-        elif _OFFSET.fullmatch(word.plain):
+            scales[axis] = (10.0 ** int(match[1]), 0.0)
+        elif match := _OFFSET.fullmatch(word.plain):
+            power, sign, base, exponent = match.groups()
+            scale = 1.0 if power is None else 10.0 ** int(power)
+            scales[axis] = (scale, float(f"{sign}{base or 1}e{exponent}"))
+        elif _OFFSET_LIKE.fullmatch(word.plain):
             msg = f"cannot read an axis whose ticks are offset by {word.text}"
             raise ValueError(msg)
     return scales[0], scales[1]
+
+
+def _scaling(word: _Text) -> bool:
+    """Return whether a word reads as a scale factor or offset, as ``_scales`` reads."""
+    return bool(_SCALE.fullmatch(word.plain) or _OFFSET.fullmatch(word.plain))
 
 
 def _without_second_lines(

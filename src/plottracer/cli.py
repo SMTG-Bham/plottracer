@@ -78,6 +78,8 @@ BOUNDS = ("y_low", "y_high", "x_low", "x_high")
 """The columns that --error-bars adds to the CSV, after x and y."""
 
 _SNIFF = 4096  # a file that is not named as one is an SVG file by this many bytes
+_FIGURES = 6  # significant figures written in the CSV
+_MOST_FIGURES = 15  # at most, for an axis with an offset; a double holds about 16
 _CAP = 3  # an error bar's cap runs this many pixels each side of it in the preview
 
 SERIES_COLOURS: list[Colour] = [  # matplotlib's, to draw series of markers in
@@ -149,6 +151,7 @@ class _Table:
     curves: Sequence[npt.NDArray[np.float64]]
     ranges: TraceRanges | None = None
     names: tuple[str | None, ...] = ()
+    figures: tuple[int, int] = (_FIGURES, _FIGURES)
 
 
 @dataclass
@@ -617,6 +620,7 @@ def _digitize(arguments: argparse.Namespace) -> list[_Table]:
                 _data(plot.calibration, traced, bars, aligned=aligned),
                 ranges,
                 arguments.legend_names,
+                _figures(plot.axes),
             )
         )
         if arguments.record:
@@ -1293,6 +1297,7 @@ def _vector_table(
         _data(calibration, curves, bars, aligned=True),
         [{} for _ in curves] if arguments.trace_range else None,
         _series_names(arguments, inks),
+        _figures(axes),
     )
     if arguments.record:
         _record_plot(arguments, table, (calibration, positions, axes))
@@ -1472,19 +1477,55 @@ def _read_axes(
         The calibration, the position of each tick on its axis line, and the
         names of the x and y columns: the axis titles, or x and y.
     """
-    for axis, title, ticks, log in (
-        ("x", axes.x_title, axes.x_ticks, axes.calibration.x_log),
-        ("y", axes.y_title, axes.y_ticks, axes.calibration.y_log),
+    for axis, title, ticks, log, offset in (
+        ("x", axes.x_title, axes.x_ticks, axes.calibration.x_log, axes.x_offset),
+        ("y", axes.y_title, axes.y_ticks, axes.calibration.y_log, axes.y_offset),
     ):
-        values = ", ".join(f"{value:g}" for _, value in ticks)
+        values = ", ".join(f"{_less(value, offset):g}" for _, value in ticks)
         scale = "logarithmic " if log else ""
         titled = f' "{title}"' if title else ""
-        message = f"{_prefix(name)}{scale}{axis}-axis{titled} with ticks at {values}"
+        shifted = f", offset {offset:+g}" if offset else ""
+        message = (
+            f"{_prefix(name)}{scale}{axis}-axis{titled} with ticks at {values}{shifted}"
+        )
         print(f"plottracer: {message}", file=sys.stderr)
     x_origin, y_origin = axes.calibration.origin
     positions = [(x, y_origin) for x, _ in axes.x_ticks]
     positions += [(x_origin, y) for y, _ in axes.y_ticks]
     return axes.calibration, positions, (axes.x_title or "x", axes.y_title or "y")
+
+
+def _less(value: float, offset: float) -> float:
+    """Return a tick value less its axis's offset, as printed beside the axis.
+
+    It is rounded to ``_MOST_FIGURES`` of the offset, so that the error of
+    subtracting it, in the last figures of a double, is not printed.
+    """
+    if not offset:
+        return value
+    figures = _MOST_FIGURES - 1 - math.floor(math.log10(abs(offset)))
+    return round(value - offset, figures)
+
+
+def _figures(axes: Axes | None) -> tuple[int, int]:
+    """Return how many significant figures to write the x and y values with.
+
+    They are ``_FIGURES``, but more for an axis with an offset, whose values
+    are large beside their span, such as 1000.0001 to 1000.0003 for an offset
+    of +1e3: as many more as the largest tick value has figures before its
+    span's first, up to ``_MOST_FIGURES``.
+    """
+    if axes is None:
+        return _FIGURES, _FIGURES
+    figures = []
+    for ticks, offset in ((axes.x_ticks, axes.x_offset), (axes.y_ticks, axes.y_offset)):
+        values = np.array([value for _, value in ticks])
+        if not offset:
+            figures.append(_FIGURES)
+            continue
+        ratio = np.max(np.abs(values)) / np.ptp(values)
+        figures.append(min(_MOST_FIGURES, _FIGURES + math.ceil(math.log10(ratio))))
+    return figures[0], figures[1]
 
 
 def _prefix(name: str | None) -> str:
@@ -1842,6 +1883,8 @@ def _write_csv(file: Path | TextIO, tables: Sequence[_Table], *, panels: bool) -
         ]
     )
     for table in tables:
+        across, along = table.figures
+        figures = (across, along, along, along, across, across)  # as in BOUNDS
         for number, curve in enumerate(table.curves, start=1):
             start = [
                 *[table.source] * sources,
@@ -1850,16 +1893,23 @@ def _write_csv(file: Path | TextIO, tables: Sequence[_Table], *, panels: bool) -
                 * series,
             ]
             padding = [""] * max(0, width - curve.shape[1])
+            shown = figures[: min(width, curve.shape[1])]
             if table.ranges is None:
                 writer.writerows(
-                    [*start, *map(_cell, row), *padding] for row in curve[:, :width]
+                    [*start, *map(_cell, row, shown, strict=True), *padding]
+                    for row in curve[:, :width]
                 )
             else:
                 extents = table.ranges[number - 1]
                 for row in curve[:, :width]:
                     span = extents.get((row[0], row[1]), (math.nan, math.nan))
                     writer.writerow(
-                        [*start, *map(_cell, row), *padding, *map(_cell, span)]
+                        [
+                            *start,
+                            *map(_cell, row, shown, strict=True),
+                            *padding,
+                            *map(_cell, span, (along, along), strict=True),
+                        ]
                     )
     if isinstance(file, Path):
         file.write_text(text.getvalue(), encoding="utf-8")
@@ -1867,9 +1917,9 @@ def _write_csv(file: Path | TextIO, tables: Sequence[_Table], *, panels: bool) -
         file.write(text.getvalue())
 
 
-def _cell(value: float) -> str:
+def _cell(value: float, figures: int = _FIGURES) -> str:
     """Return a value as written in the CSV, or nothing if it is NaN."""
-    return "" if math.isnan(value) else f"{value:.6g}"
+    return "" if math.isnan(value) else f"{value:.{figures}g}"
 
 
 def _save_preview(

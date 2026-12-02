@@ -1444,6 +1444,41 @@ def test_batch_reuses_clicked_points_and_first_colour_order(
 
 
 @pytest.mark.parametrize("suffix", ["pdf", "svg"])
+def test_reads_axis_offsets(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    suffix: str,
+) -> None:
+    def offset(x: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
+        return 1000 + 1e-3 * (np.sin(x) + 1.5)
+
+    x = np.linspace(0, 10, 200)
+    figure = Figure(figsize=(6.4, 4))
+    figure.subplots().plot(x, offset(x))
+    path = tmp_path / f"offset.{suffix}"
+    figure.savefig(path)
+    sidecar = tmp_path / "offset.json"
+
+    assert main([str(path), "--metadata", str(sidecar)]) == 0
+    first = capsys.readouterr()
+    assert "y-axis with ticks at 0.0005, 0.00075, " in first.err
+    assert "0.0025, offset +1000\n" in first.err
+    rows = list(csv.reader(first.out.splitlines()))[1:]
+    data = np.array(rows, dtype=float)
+    np.testing.assert_allclose(data[:, 1], offset(data[:, 0]), rtol=0, atol=1e-7)
+    assert len({y for _, y in rows}) > 100  # six figures would give 1000 for all
+    assert all(len(x) <= 12 for x, _ in rows)  # x has no offset, so no more
+    (entry,) = json.loads(sidecar.read_text())["inputs"]
+    fit = entry["plots"][0]["calibration"]
+    assert (fit["x"]["offset"], fit["y"]["offset"]) == (0, 1000)
+
+    monkeypatch.setattr(cli, "read_pdf_axes", lambda *_args: pytest.fail("read"))
+    assert main([str(path), "--axes-from", str(sidecar)]) == 0
+    assert capsys.readouterr().out == first.out
+
+
+@pytest.mark.parametrize("suffix", ["pdf", "svg"])
 @pytest.mark.parametrize(
     ("side", "message"),
     [
