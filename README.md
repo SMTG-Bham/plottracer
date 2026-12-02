@@ -1829,17 +1829,28 @@ repository settings need for that.
 ```text
 .
 ├── .github/                 # CI, the PyPI release and Dependabot
+├── benchmarks/              # accuracy on public line charts, and the scripts that measure it
 ├── examples/                # example plots, their previews and the script that draws them
 ├── src/plottracer/
 │   ├── axes.py              # reading the axes from their tick labels
 │   ├── panels.py            # finding the panels of a figure and their insets, and reading each
 │   ├── calibration.py       # pixel-to-data mapping
 │   ├── digitize.py          # image loading, grid removal, curve colours and tracing
+│   ├── halftone.py          # recovering grey levels from the dot screen of a scan
+│   ├── masks.py             # painting out rectangles, as --mask does
+│   ├── annotations.py       # finding text and its arrows or brackets inside the axes
+│   ├── legends.py           # recognising legend keys and their labels
 │   ├── errorbars.py         # following error bars from markers in images
+│   ├── plot_objects.py      # objects recognised in a plot, such as reference lines
+│   ├── classification.py    # telling apart the objects of a plot, for --classes
+│   ├── class_view.py        # drawing those objects in class colours
 │   ├── level.py             # levelling images whose axes are turned
 │   ├── interactive.py       # window for clicking on reference points
 │   ├── pdf.py               # reading plots from PDF files, from their drawing
+│   ├── pdf_figures.py       # finding the captioned figures on a PDF page, for --figure
+│   ├── postscript.py        # reading EPS, PostScript and Illustrator files through Ghostscript
 │   ├── svg.py               # reading plots from SVG files, from their drawing
+│   ├── metadata.py          # recording how each CSV was made, for --metadata and --axes-from
 │   └── cli.py               # the plottracer command
 └── tests/
 ```
