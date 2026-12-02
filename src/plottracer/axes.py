@@ -253,7 +253,8 @@ def read_axes(image: Image) -> Axes:
     Raises:
         ModuleNotFoundError: If the ``ocr`` extra is not installed.
         ValueError: If an axis has too few tick labels in line, or read
-            whole, an offset to add to its tick values, or the plot has a
+            whole, or has them on the far side of the plot, as ``_y_column``
+            finds, an offset to add to its tick values, or the plot has a
             second y-axis, on the right, with other values.
     """
     return _read_axes(image, _read_text(image))
@@ -296,7 +297,7 @@ def _fit_axes(image: Image, texts: list[_Text], ink: npt.NDArray[np.uint8]) -> A
         texts = [_with_decimal_points(text) for text in texts]
     numbers = [text for text in texts if _number(_reading(text))]
     x_row = _whole(_lowest_row(numbers), ink, "x")
-    y_column = _whole(_leftmost_column(_above(numbers, x_row)), ink, "y")
+    y_column = _whole(_y_column(numbers, _above(numbers, x_row), x_row), ink, "y")
     # Tick marks run beside the y-axis labels, so they keep the usual height.
     height = float(np.median([text.top - text.bottom for text in y_column]))
     x_labels, x_values, x_log = _in_line(x_row, lambda t: t.x, "x", ink, height)
@@ -1138,6 +1139,44 @@ def _leftmost_column(numbers: Sequence[_Text]) -> list[_Text]:
     if not columns:
         raise _NoTicksError("y")
     return columns[0]
+
+
+def _y_column(
+    numbers: Sequence[_Text], above: Sequence[_Text], x_row: Sequence[_Text]
+) -> list[_Text]:
+    """Return the column of y-axis tick labels, from the numbers above the x-axis's.
+
+    The column is the leftmost of ``above``, as ``_leftmost_column`` finds
+    it. Tick labels are read only below the plot and left of it, so a column
+    right of the middle of the x-axis tick labels, or a column of numbers
+    below them and none above, is refused rather than read as the axes: the
+    first is a y-axis on the right, whose labels would be read as if left of
+    the plot, and the second an x-axis on top.
+
+    Raises:
+        _NoTicksError: If there is no column of numbers.
+        ValueError: If the y-axis tick labels lie right of the plot, or the
+            x-axis tick labels above it.
+    """
+    try:
+        column = _leftmost_column(above)
+    except _NoTicksError:
+        floor = min(text.bottom for text in x_row)
+        below = [text for text in numbers if text.top < floor]
+        if any(len(c) >= MIN_TICKS for c in _groups(below, lambda t: t.right)):
+            msg = (
+                "the x-axis tick labels lie above the plot, but are read only "
+                "below it; give -p"
+            )
+            raise ValueError(msg) from None
+        raise
+    if min(text.left for text in column) > np.median([text.x for text in x_row]):
+        msg = (
+            "the y-axis tick labels lie right of the plot, but are read only "
+            "left of it; give -p"
+        )
+        raise ValueError(msg)
+    return column
 
 
 def _groups(texts: Sequence[_Text], key: Callable[[_Text], float]) -> list[list[_Text]]:

@@ -12,6 +12,10 @@
 - Images are turned upright as their EXIF orientation says, as viewers show
   them, so phone photos and tagged scans are no longer read sideways. Images
   with transparency are still read as stored.
+- A plot whose y-axis tick labels lie only on the right, or whose x-axis
+  tick labels lie only on top, is refused with a message that names the side.
+  The first wrote a CSV that started in the middle of the plot, and the
+  second blamed the y-axis.
 
 ## 0.2.0 (2026-11-26)
 

@@ -24,7 +24,6 @@ from .axes import (
     _decimal_comma,
     _factor,
     _in_line,
-    _leftmost_column,
     _lines,
     _lowest_row,
     _normal,
@@ -37,6 +36,7 @@ from .axes import (
     _with_decimal_points,
     _without_second_lines,
     _x_title,
+    _y_column,
 )
 from .calibration import Calibration, Point
 from .digitize import (
@@ -419,9 +419,9 @@ def read_pdf_axes(drawing: Drawing) -> Axes:
         are in points from the bottom-left corner of the page.
 
     Raises:
-        ValueError: If an axis has too few tick labels in line, an offset to
-            add to its tick values, or the plot has a second y-axis, on the
-            right, with other values.
+        ValueError: If an axis has too few tick labels in line, or has them
+            on the far side of the plot, an offset to add to its tick values,
+            or the plot has a second y-axis, on the right, with other values.
     """
     texts = list(drawing.texts)
     if _decimal_comma(texts):
@@ -429,7 +429,7 @@ def read_pdf_axes(drawing: Drawing) -> Axes:
     numbers = [text for text in texts if _number(_reading(text))]
     x_row = _lowest_row(numbers)
     above = [text for text in numbers if text.y > max(t.top for t in x_row)]
-    y_column = _leftmost_column(above)
+    y_column = _y_column(numbers, above, x_row)
     height = float(np.median([text.top - text.bottom for text in y_column]))
     x_labels, x_values, x_log = _in_line(x_row, lambda t: t.x, "x", None, height)
     y_labels, y_values, y_log = _in_line(y_column, lambda t: t.y, "y", None, height)

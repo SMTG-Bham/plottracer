@@ -18,6 +18,7 @@ import cv2
 import numpy as np
 import numpy.typing as npt
 import pytest
+from matplotlib.figure import Figure
 
 from plottracer import (
     Axes,
@@ -1440,6 +1441,38 @@ def test_batch_reuses_clicked_points_and_first_colour_order(
         "series.preview.png",
         "series.2.preview.png",
     }
+
+
+@pytest.mark.parametrize("suffix", ["pdf", "svg"])
+@pytest.mark.parametrize(
+    ("side", "message"),
+    [
+        ("right", "the y-axis tick labels lie right of the plot"),
+        ("top", "the x-axis tick labels lie above the plot"),
+    ],
+)
+def test_refuses_tick_labels_on_the_right_or_top(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    suffix: str,
+    side: str,
+    message: str,
+) -> None:
+    x = np.linspace(0, 10, 200)
+    figure = Figure(figsize=(6.4, 4))
+    axes = figure.subplots()
+    axes.plot(x, np.sin(x) + 1.5)
+    if side == "right":
+        axes.yaxis.tick_right()
+    else:
+        axes.xaxis.tick_top()
+    path = tmp_path / f"{side}.{suffix}"
+    figure.savefig(path)
+
+    assert main([str(path)]) == 1
+    captured = capsys.readouterr()
+    assert not captured.out
+    assert message in captured.err
 
 
 @pytest.mark.parametrize(

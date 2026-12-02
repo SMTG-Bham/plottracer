@@ -1686,9 +1686,11 @@ this size can still be misread, including axis titles.
 - The axes must be horizontal and vertical, or turned alike by up to 10°, as
   in a scan, which plottracer levels (see [Turned images](#turned-images)),
   with linear or logarithmic scales, though either may be reversed. To read
-  the axes, the x-axis must lie below the plot and the y-axis left of it. A
-  photo of a page or a screen, in perspective, is not made square, nor is a
-  page scanned sideways turned upright.
+  the axes, the x-axis tick labels must lie below the plot and the y-axis's
+  left of it. A plot with its y-axis tick labels only on the right, or its
+  x-axis tick labels only on top, is refused, with a message naming the
+  side: give `-p`. A photo of a page or a screen, in perspective, is not made
+  square, nor is a page scanned sideways turned upright.
 - An image is levelled only if it has long straight lines both horizontal
   and vertical that agree on its angle, such as the two axis lines: a plot
   without axis lines, or one with only an x-axis line and horizontal grid

@@ -1407,6 +1407,22 @@ def test_finds_a_second_y_axis_without_axis_lines(
         read(monkeypatch, labels, lines=False)
 
 
+def test_refuses_y_axis_tick_labels_only_on_the_right(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    labels = [*x_labels(["0", "1", "2"]), *right_labels(["0", "1", "2"])]
+
+    with pytest.raises(ValueError, match="y-axis tick labels lie right of the plot"):
+        read(monkeypatch, labels)
+
+
+def test_refuses_x_axis_tick_labels_on_top(monkeypatch: pytest.MonkeyPatch) -> None:
+    top = [text(value, 80 + 80 * i, 270) for i, value in enumerate(["0", "1", "2"])]
+
+    with pytest.raises(ValueError, match="x-axis tick labels lie above the plot"):
+        read(monkeypatch, [*top, *y_labels(["0", "1", "2"])])
+
+
 def test_needs_y_axis_tick_labels(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(ValueError, match="no column of 3 or more numbers"):
         read(monkeypatch, [*x_labels(["0", "1", "2"]), *y_labels(["0", "1"])])
