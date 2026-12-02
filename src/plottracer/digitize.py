@@ -206,7 +206,8 @@ def load_image(path: str | os.PathLike[str]) -> Image:
     pixels = image.astype(np.float64)
     match pixels.shape:
         case (_, _, 4):  # BGRA: place on white
-            full = np.iinfo(image.dtype.str).max  # opaque
+            floating = np.issubdtype(image.dtype, np.floating)
+            full = 1.0 if floating else np.iinfo(image.dtype.str).max  # opaque
             alpha = pixels[..., 3:] / full
             pixels = pixels[..., 2::-1] * alpha + full * (1 - alpha)
         case (_, _, 3):  # BGR

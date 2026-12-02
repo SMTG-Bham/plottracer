@@ -1356,6 +1356,22 @@ def test_load_image_puts_transparent_pixels_on_white(tmp_path: Path) -> None:
     assert np.all(np.delete(loaded, 5, axis=0) == 255)
 
 
+def test_load_image_puts_floating_point_images_with_alpha_on_white(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "float_alpha.tiff"
+    image = np.zeros((10, 20, 4), dtype=np.float32)  # transparent black
+    image[5, :, 3] = 1  # an opaque black line
+    image[7, :, 3] = 0.5  # a half-transparent one, grey on white
+    cv2.imwrite(str(path), image)
+
+    loaded = load_image(path)
+
+    assert np.all(loaded[5, :] == 0)
+    assert np.all(loaded[7, :] == 128)
+    assert np.all(np.delete(loaded, [5, 7], axis=0) == 255)
+
+
 def test_load_image_scales_16_bit_images(tmp_path: Path) -> None:
     path = tmp_path / "deep.png"
     image = np.zeros((10, 20), dtype=np.uint16)
