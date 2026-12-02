@@ -2,9 +2,9 @@
 
 Recover data from images of plots. plottracer finds the curves in a picture of
 a plot, such as a scanned figure or a screenshot, and writes their points as
-CSV in the plot's own units. Curves are told apart by colour. It reads plots in
-PDF, SVG, EPS, PostScript and compatible Adobe Illustrator files using the
-coordinates of the drawn curves.
+CSV in the plot's own units. Curves are told apart by colour. It reads bar
+charts and area charts too. It reads plots in PDF, SVG, EPS, PostScript and
+compatible Adobe Illustrator files using the coordinates of the drawn curves.
 
 It suits batches of similar plots: calibrate once, then digitize every image
 the same way from the command line.
@@ -294,7 +294,8 @@ curve. The band itself is excluded from the CSV.
 across the plot, such as grid lines, dashed or not and even with curves drawn
 over them, broad bands around a thinner stroke, overlaps of translucent
 colours, and very pale colours, less than 64 levels from the background; trace a
-pale curve with `-c` instead. Curves in neighbouring colours of a colour map,
+pale curve with `-c` instead. Colours that fill areas are read as bars or areas
+with `--bars` or `--areas` (see [Bar and area charts](#bar-and-area-charts)). Curves in neighbouring colours of a colour map,
 such as viridis, are told apart, and two `-c` colours that match the same
 curve are an error. When `-n` finds too few curves, it gives the `-c` options
 for those it found and explains which colours it left out. For example,
@@ -527,6 +528,103 @@ series' colour:
   and the markers' points within a pixel, but the triangles' points within
   2.5, as their boxes' middles lie lower than their points.
 - In a PDF file, error bars are read exactly; see [PDF files](#pdf-files).
+
+### Bar and area charts
+
+A colour that fills areas, as the bars of a bar chart and the areas of an area
+chart do, is left out of the curves, as a background is, and plottracer says
+how to read it:
+
+```text
+plottracer: error: no curve found; left out #1f77b4 (65906 pixels), as it fills areas; give --bars to read bars, or --areas to trace areas
+```
+
+With `--bars`, `-n` reads the colours that fill areas as bars, the most
+pixels first, before any curves:
+
+```bash
+plottracer examples/bars.png --bars -n 2 --preview bars.preview.png
+```
+
+```text
+plottracer: colours: -c 1f77b4:bars -c ff7f0e:bars
+plottracer: legend (in this plot): North = -c 1f77b4, South = -c ff7f0e
+```
+
+Each bar gives a row: its middle across, and its value, at its end away from
+the baseline that the bars stand on. Its bottom and top edges follow, as
+`y_low` and `y_high`, and its left and right edges, as `x_low` and `x_high`:
+
+```text
+series,Site,Yield (t),y_low,y_high,x_low,x_high
+North,0.804158,2.99257,-0.0080577,2.99257,0.607245,1.00107
+North,1.79937,4.99299,-0.0080577,4.99299,1.59713,2.0016
+...
+```
+
+The preview draws the box of each bar in its series' colour:
+
+![Two series of bars side by side, each bar's box recovered in its colour](https://raw.githubusercontent.com/SMTG-Bham/plottracer/main/examples/bars.preview.png)
+
+- Each colour is a series, so grouped bars give a series for each colour.
+  `-c 1f77b4:bars` picks the bars of a colour, among curves picked by colour,
+  and `-n` prints its options with the style, so they work without `--bars`.
+- Bars run up from the x-axis, or across from the y-axis, as `barh` draws
+  them, if they are all as tall as one another and not all as wide. A bar
+  that runs across gives its right end as x, and its middle as y.
+- The baseline is the edge that most of the bars share, so a bar that hangs
+  below it, as a negative value does, gives its bottom. A bar stacked on
+  another gives its top, where it is drawn. With `--stacked`, it gives its own
+  height instead, from its bottom to its top, as the series' own value.
+- In an image, each piece of a colour is a bar. Its edges are where the colour
+  covers half a pixel or more, the median along each side, so neither its
+  blended corners nor a line across its end, such as an error bar, move
+  them. A side on an axis, which the axis line hides, lies on the axis. On
+  `examples/bars.png`, read with its axes, each height lies within 0.0075
+  of the truth, three tenths of a pixel, and each middle within 0.005.
+- In a PDF or SVG file, the bars are the filled rectangles, each read
+  exactly: on `examples/bars.pdf`, every edge lies within 2×10⁻⁸ of the
+  truth.
+
+With `--areas`, `-n` traces the colours that fill areas along their upper
+edges instead, as area charts and stacked area charts draw their data:
+
+```bash
+plottracer examples/areas.pdf --areas -n 2 --stacked
+```
+
+```text
+plottracer: colours: -c 1f77b4:area -c ff7f0e:area
+plottracer: legend (in this plot): Base = -c 1f77b4, Peak = -c ff7f0e
+```
+
+Each point of an area lies on its upper edge, and its lower and upper edges
+follow, as `y_low` and `y_high`. The lower edge of a layer of a stack is the
+upper edge of the layer below, so with `--stacked`, y is the layer's own
+thickness, the series' own value, here 0.4 at first for the upper layer:
+
+```text
+series,Time (h),Power (kW),y_low,y_high
+Base,-6.10391e-08,1.2,9.17436e-09,1.2
+...
+Peak,-6.10391e-08,0.4,1.2,1.6
+...
+```
+
+- `-c 1f77b4:area` picks the area of a colour, among curves picked by colour.
+  A shaded band about a curve, such as an uncertainty band, gives its lower
+  and upper edges so, even where `-n` leaves it out as too pale: `-c
+  d2e4f0:area` picks a `tab:blue` band drawn at 0.2 opacity, by its colour on
+  white.
+- In an image, each column gives a point, at the top of the highest pixel of
+  the colour there, and bounds it below by the bottom of the lowest. On
+  `examples/areas.png`, read with its axes, each layer's upper edge lies
+  within 0.004 of the y-axis range of the truth, and its own thickness
+  within 0.0045.
+- In a PDF or SVG file, the area's outline is read exactly: at each corner of
+  it, the highest and lowest points where an upright line through the corner
+  crosses the outline. On `examples/areas.pdf`, every point lies within
+  5×10⁻⁶ of the truth, as the CSV file writes six significant figures.
 
 ### Grids
 
@@ -1163,6 +1261,9 @@ its ends.
   beyond the limits of the axes; a one-sided bar, as matplotlib draws with
   `lolims` or `uplims`, ends at its point. On `examples/errorbars.pdf`,
   every end lies within 1.3×10⁻⁶ of the truth.
+- With `--bars` and `--areas`, or `-c` with `:bars` or `:area`, the shapes
+  that paths fill are read exactly, as bars, from the rectangles, or as
+  areas, along their outlines (see [Bar and area charts](#bar-and-area-charts)).
 
 ```bash
 plottracer examples/markers.pdf \
@@ -1406,6 +1507,26 @@ for bars in find_error_bars(image, colours, calibration.origin):
 `find_marker_error_bars(image, keys, origin)` does the same for the
 markers that `find_markers` finds.
 
+`find_area_colours(image, count, origin)` returns the colours that fill
+areas, as `find_colours` returns those of curves, and `trace_bars(image,
+colours, origin)` and `trace_areas(image, colours, origin)` read their bars,
+or trace their areas, as `--bars` and `--areas` do. Each returns a `Series`
+for each colour, in the style `"bars"` or `"area"`, one of `FILLED`, whose
+`points` are each bar's middle and value, or the area's upper edge, and whose
+`bounds` are an `(n, 4)` array of the lower and upper y, and the left and
+right x, of each bar or point, NaN where it has none; a curve's `bounds` are
+None. `find_pdf_area_colours`, `trace_pdf_bars` and `trace_pdf_areas` do the
+same in a PDF or SVG file:
+
+```python
+from plottracer import find_area_colours, trace_bars
+
+colours = find_area_colours(image, 2, calibration.origin)
+for bars in trace_bars(image, colours, calibration.origin):
+    values = calibration.to_data(bars.points)
+    tops = calibration.to_data(bars.bounds[:, [3, 1]])  # right edges and tops
+```
+
 `load_image` returns an RGB array, and `remove_grid(image)` paints over grid
 lines first, if needed.
 
@@ -1631,6 +1752,23 @@ Reference objects carry their axis, pixel coordinate and calibrated value.
    of its dashes are at most two line widths long, less the width, dashed if
    three quarters are longer, and dashdot if neither.
 
+With `--bars` or `--areas`, `-n` takes the colours left out in step 6 as
+they fill areas before the curves, and so does `-c` with `:bars` or `:area`,
+whether they fill areas or not. Their pixels are found as in step 7, less
+specks, but with any lines across them, and then:
+
+1. An area gives a point in each column it crosses, at the top of its highest
+   pixel there, bounded below by the bottom of its lowest.
+2. Each piece of a colour of bars is a bar. Its left edge is the median first
+   column of its rows, and its right edge one past their median last, and its
+   top and bottom edges likewise its columns' median first and last rows.
+3. An edge on the bottom or the left of the plot area, where the axis lines
+   were left out in step 3, lies on the axis.
+4. The bars run across if they are all as tall as one another, within 2
+   pixels, and not all as wide, and otherwise up. Their baseline is the edge
+   that most of them share, within 2 pixels, or the axis if no two share
+   one, and each bar's value lies at its end further from it.
+
 With `-m`, steps 4 to 10 give way to these:
 
 1. Each key's colour is the direction, seen from the background, of the
@@ -1741,6 +1879,16 @@ With a PDF file, steps 1 to 10 give way to these:
    its marker's colour, or none. A shape lying wholly beyond one end of
    such a line, whose other end lies at a marker, is the arrowhead of a
    one-sided bar, not a marker.
+8. With `--bars` or `--areas`, or `-c` with `:bars` or `:area`, the shapes
+   are the subpaths of the paths filled, other than markers' forms, those
+   that fill no area, and those whose box's middle lies in a legend. A
+   background is a filled rectangle that holds the corner where the axes
+   cross and reaches as far as the axis lines drawn from it; shapes in its
+   colour, such as a legend's frame, are left out too. The bars are the shapes
+   that are rectangles with upright sides, within their clips, told apart as
+   in an image. An area gives a point at each corner of its colour's shapes,
+   within their clips, at the highest point where an upright line through
+   the corner crosses their outlines, bounded below by the lowest.
 
 With an SVG file, step 1 gives way to this:
 
@@ -1905,6 +2053,19 @@ this size can still be misread, including axis titles.
   wrong place; check the preview. The arrowheads of one-sided bars, as
   matplotlib draws with `lolims` or `uplims`, are taken for markers of
   their own.
+- In an image, bars of one colour that touch, as a histogram's do, are one
+  bar, as wide as all of them, as tall as most of it, and a bar outlined in
+  another colour gives the edges of its inside, half the outline's width
+  within its edges. A legend painted out over an area hides its edge there,
+  which follows the legend's frame instead. `-n` with `--bars` or `--areas`
+  takes only the colours that fill areas, those whose pixels lie mostly more
+  than 4 pixels inside their shapes, so give `-c` with `:bars` for bars
+  narrower than about 9 pixels, and with `:area` for pale fills.
+- The error bars of bars are not read: `--error-bars` does not go with bars
+  or areas, whose bounds fill its columns, and bars of another colour are
+  traced as a curve of their own. Bars and areas drawn as images in a PDF
+  file are not read, and an area's edges beyond the limits of the axes are
+  taken to lie on them.
 
 ## Development
 

@@ -6,12 +6,14 @@ from .axes import Axes, read_axes
 from .calibration import Calibration, Point, Tick
 from .classification import classify
 from .digitize import (
+    FILLED,
     STYLES,
     Colour,
     Image,
     MarkerSeries,
     Series,
     Style,
+    find_area_colours,
     find_colours,
     find_error_bars,
     find_marker_error_bars,
@@ -20,6 +22,8 @@ from .digitize import (
     find_series,
     load_image,
     remove_grid,
+    trace_areas,
+    trace_bars,
     trace_curve,
     trace_curves,
     trace_series,
@@ -30,6 +34,7 @@ from .panels import Panel, read_panels
 from .pdf import (
     Box,
     Drawing,
+    find_pdf_area_colours,
     find_pdf_colours,
     find_pdf_error_bars,
     find_pdf_markers,
@@ -38,6 +43,8 @@ from .pdf import (
     read_pdf_axes,
     remove_pdf_grid,
     render_pdf,
+    trace_pdf_areas,
+    trace_pdf_bars,
     trace_pdf_curves,
     trace_pdf_series,
 )
@@ -48,6 +55,7 @@ from .svg import load_svg, render_svg
 __version__ = version("plottracer")
 
 __all__ = [
+    "FILLED",
     "STYLES",
     "Axes",
     "Box",
@@ -66,11 +74,13 @@ __all__ = [
     "Tick",
     "__version__",
     "classify",
+    "find_area_colours",
     "find_colours",
     "find_error_bars",
     "find_marker_error_bars",
     "find_marker_series",
     "find_markers",
+    "find_pdf_area_colours",
     "find_pdf_colours",
     "find_pdf_error_bars",
     "find_pdf_markers",
@@ -89,8 +99,12 @@ __all__ = [
     "remove_pdf_grid",
     "render_pdf",
     "render_svg",
+    "trace_areas",
+    "trace_bars",
     "trace_curve",
     "trace_curves",
+    "trace_pdf_areas",
+    "trace_pdf_bars",
     "trace_pdf_curves",
     "trace_pdf_series",
     "trace_series",

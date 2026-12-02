@@ -24,11 +24,13 @@ from .axes import SMALL_IMAGE, Axes, _Text
 from .calibration import MIN_POINTS, Calibration, Point, _fit_axis
 from .classification import classify, legend_objects, reference_objects
 from .digitize import (
+    FILLED,
     STYLES,
     Colour,
     Image,
     Series,
     Style,
+    _area_colours,
     _greyscale,
     _left_out,
     _stroke_ranges,
@@ -38,6 +40,8 @@ from .digitize import (
     find_series,
     load_image,
     remove_grid,
+    trace_areas,
+    trace_bars,
     trace_curves,
     trace_series,
 )
@@ -49,6 +53,8 @@ from .pdf import (
     PREVIEW_SCALE,
     Box,
     Drawing,
+    _fill_colours,
+    _fills,
     find_pdf_error_bars,
     find_pdf_markers,
     find_pdf_series,
@@ -61,6 +67,8 @@ from .pdf import (
     remove_pdf_grid,
     render_pdf,
     split_panels,
+    trace_pdf_areas,
+    trace_pdf_bars,
     trace_pdf_curves,
     trace_pdf_series,
 )
@@ -212,6 +220,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("give at least 2 reference points with -p2")
     if arguments.log_y2 and not arguments.points2:
         parser.error("--log-y2 needs -p2")
+    if error := _filled_error(arguments):
+        parser.error(error)
     sources = arguments.images
     if len(sources) == 1 and (
         error := _input_error(_input_kind(Path(sources[0])), arguments)
@@ -257,6 +267,15 @@ def _protected_paths(
     if arguments.metadata:
         inputs.add(arguments.metadata.resolve())
     return inputs
+
+
+def _filled_error(arguments: argparse.Namespace) -> str | None:
+    """Return why the options for bars and areas cannot be given so, if they can't."""
+    if arguments.error_bars and _filling(arguments):
+        return "--error-bars reads markers; bars and areas have bounds of their own"
+    if arguments.stacked and not _filling(arguments):
+        return "--stacked needs --bars, --areas, or -c with :bars or :area"
+    return None
 
 
 def _input_error(kind: str, arguments: argparse.Namespace) -> str | None:
@@ -395,6 +414,8 @@ def _finish_record(record: metadata.InputRecord, arguments: argparse.Namespace) 
             extra.append("--trace-range")
         if arguments.log_y2:
             extra.append("--log-y2")
+        if arguments.stacked:
+            extra.append("--stacked")
         record.reproduce = metadata.reproduce(record, arguments.metadata, extra)
 
 
@@ -542,7 +563,8 @@ def _build_parser() -> argparse.ArgumentParser:
         "every curve of that colour as one; follow it with a style, one of "
         f"{', '.join(STYLES)}, for the first curve of that colour drawn so, such "
         "as 000000:dashed, or with a number too for another, such as "
-        "000000:solid2; repeat for several curves",
+        "000000:solid2, or with area or bars for the edges of the area that the "
+        "colour fills, or its bars; repeat for several curves",
     )
     curves.add_argument(
         "-m",
@@ -622,6 +644,27 @@ def _build_parser() -> argparse.ArgumentParser:
         "the CSV as y_low and y_high columns, and x_low and x_high if any run "
         "across, in the plot's units",
     )
+    filled = parser.add_mutually_exclusive_group()
+    filled.add_argument(
+        "--bars",
+        action="store_true",
+        help="with -n, read the colours that fill areas as bar charts, before the "
+        "curves: each bar's middle and value, and its edges, as y_low, y_high, x_low "
+        "and x_high columns",
+    )
+    filled.add_argument(
+        "--areas",
+        action="store_true",
+        help="with -n, trace the colours that fill areas along their upper edges, "
+        "before the curves, as area charts and bands draw them, with their lower "
+        "and upper edges as y_low and y_high columns",
+    )
+    parser.add_argument(
+        "--stacked",
+        action="store_true",
+        help="give each bar's and area's own height, less the layer below it, "
+        "rather than where its top is drawn",
+    )
     parser.add_argument(
         "--trace-range",
         action="store_true",
@@ -683,7 +726,8 @@ def _digitize(arguments: argparse.Namespace) -> list[_Table]:
             message = f"left out {called}, as its curves cannot be traced"
             _notice(f"{message}: {error}", arguments.record)
             continue
-        aligned = bool(arguments.markers)  # error bars through the markers traced
+        # Error bars through the markers traced, or the bounds of bars and areas
+        aligned = bool(arguments.markers) or not arguments.error_bars
         calibrations = _calibrations(plot.calibration, plot.right, sides)
         columns, figures = _widened(plot.columns, plot.axes, sides)
         tables.append(
@@ -691,7 +735,13 @@ def _digitize(arguments: argparse.Namespace) -> list[_Table]:
                 arguments.source,
                 plot.name,
                 columns,
-                _data(calibrations, traced, bars, aligned=aligned),
+                _data(
+                    calibrations,
+                    traced,
+                    bars,
+                    aligned=aligned,
+                    stacked=arguments.stacked,
+                ),
                 ranges,
                 arguments.legend_names,
                 figures,
@@ -709,7 +759,8 @@ def _digitize(arguments: argparse.Namespace) -> list[_Table]:
         curves += [curve + np.array([x, y]) for curve in traced]
         colours += traced_colours
         if bars is not None:  # drawn over the curves, in their colours
-            curves += _bar_dots(bars, (x, y))
+            dots = _bar_dots if arguments.error_bars else _shape_dots
+            curves += dots(bars, (x, y))
             colours += traced_colours
         rings += [
             ((cx + x, cy + y), radius, colour) for (cx, cy), radius, colour in marked
@@ -795,11 +846,10 @@ def _write_classes(
         "reference line",
         "gridline",
         "legend",
-        "shaded band",
-        "background span",
-        "filled area",
         "error bars",
     }
+    if not _filling(arguments):  # otherwise they may be bars or areas
+        excluded.update(("shaded band", "background span", "filled area"))
     if not arguments.no_annotations and not arguments.markers:
         excluded.update(("annotation", "arrow or bracket"))
     omitted = ", ".join(
@@ -1049,21 +1099,22 @@ def _trace(
                 selectors,
                 lambda colours: trace_curves(traced, colours, origin),
                 lambda colours: trace_series(traced, colours, origin),
+                lambda style, colours: (trace_areas if style == "area" else trace_bars)(
+                    traced, colours, origin
+                ),
             )
         inks = [selector.colour for selector in selectors]
         styles = [selector.style for selector in selectors]
         options = [_written(selector) for selector in selectors]
         colours = _distinct(inks)
     else:
-        with _warnings_printed(_prefix(plot.name), arguments.record):
-            every = find_series(traced, origin)
-        found = _found(every, arguments, plot.name, lambda: _left_out(traced, origin))
-        options = _options(found, every)
-        curves = [series.points for series in found]
+        found, options = _found_series(traced, origin, arguments, plot.name)
+        curves = [_rows(series) for series in found]
         inks = [series.colour for series in found]
         styles = [series.style for series in found]
         colours = _distinct(inks)
-    bars = None
+    bars = _bounds(curves)
+    curves = [curve[:, :2] for curve in curves]
     if arguments.error_bars and arguments.markers:
         bars = find_marker_error_bars(
             traced,
@@ -1102,6 +1153,29 @@ def _trace(
     return curves, colours, rings, bars, ranges, sides
 
 
+def _found_series(
+    image: Image, origin: Point, arguments: argparse.Namespace, panel: str | None
+) -> tuple[list[Series], list[str]]:
+    """Return the series that -n finds in an image, and the -c option for each.
+
+    With --bars or --areas, the colours that fill areas come first, as
+    bars or areas, then the curves. See ``_found`` for which are found.
+    """
+    filling = _filling(arguments)
+    shaped = trace_areas if filling == "area" else trace_bars
+    filled = _area_colours(image, origin) if filling else []
+    with _warnings_printed(_prefix(panel), arguments.record):
+        every = find_series(image, origin)
+    every = [*(shaped(image, filled, origin) if filled else []), *every]
+    found = _found(
+        every,
+        arguments,
+        panel,
+        lambda: _hinted(_left_out(image, origin, filled=bool(filling))),
+    )
+    return found, _options(found, every)
+
+
 def _trace_ranges(
     calibrations: Sequence[Calibration],
     image: Image,
@@ -1114,7 +1188,7 @@ def _trace_ranges(
     Each curve's edges are in the units of its own y-axis, by its calibration.
     """
     result: TraceRanges = [{} for _ in curves]
-    lines = [i for i, style in enumerate(styles) if style != "markers"]
+    lines = [i for i, style in enumerate(styles) if style not in ("markers", *FILLED)]
     if lines:
         measured = _stroke_ranges(
             image,
@@ -1503,40 +1577,17 @@ def _vector_table(
             _vector_classes(drawing, whole, calibration, arguments.legend)
         )
     _report_pdf_references(drawing, calibration, arguments.record)
-    selectors = arguments.colours or arguments.selections.get(panel)
-    if arguments.markers:
-        curves = _counted(
-            find_pdf_markers(
-                drawing, arguments.markers, calibration.origin, key_drawing=whole
-            ),
-            arguments.markers,
-            arguments.record,
-        )
-        colours = _series_colours(len(curves))
-        inks: list[Colour] = []
-        options = arguments.keys
-    elif selectors:
-        origin = calibration.origin
-        curves = _chosen(
-            selectors,
-            lambda colours: trace_pdf_curves(drawing, colours, origin),
-            lambda colours: trace_pdf_series(drawing, colours, origin),
-        )
-        inks = [selector.colour for selector in selectors]
-        options = [_written(selector) for selector in selectors]
-        colours = _distinct(inks)
-    else:
-        every = find_pdf_series(drawing, calibration.origin)
-        found = _found(every, arguments, panel)
-        curves = [series.points for series in found]
-        inks = [series.colour for series in found]
-        options = _options(found, every)
-        colours = _distinct(inks)
+    curves, colours, inks, options = _vector_curves(
+        drawing, whole, arguments, panel, calibration.origin
+    )
     names = _series_names(arguments, inks)
     picks = itertools.zip_longest(options, inks, names)
     with _warnings_printed(_prefix(panel), arguments.record):
         sides = _sides(axes, right, picks, arguments.y2)
-    bars = find_pdf_error_bars(drawing, curves) if arguments.error_bars else None
+    bars = _bounds(curves)
+    curves = [curve[:, :2] for curve in curves]
+    if arguments.error_bars:
+        bars = find_pdf_error_bars(drawing, curves)
 
     if arguments.preview:
         corner = np.array(whole.box[:2])
@@ -1549,7 +1600,8 @@ def _vector_table(
             keys = (np.array(arguments.markers) - corner) * PREVIEW_SCALE
             rings += _marker_rings([(x, y) for x, y in keys], pixels, colours)
         if bars is not None:  # drawn over the curves, in their colours
-            pixels += _bar_dots(bars, -corner * PREVIEW_SCALE, PREVIEW_SCALE)
+            dots = _bar_dots if arguments.error_bars else _shape_dots
+            pixels += dots(bars, -corner * PREVIEW_SCALE, PREVIEW_SCALE)
             colours = [*colours, *colours]
         preview.curves.extend(pixels)
         preview.colours.extend(colours)
@@ -1559,7 +1611,13 @@ def _vector_table(
         arguments.source,
         panel,
         header,
-        _data(_calibrations(calibration, right, sides), curves, bars, aligned=True),
+        _data(
+            _calibrations(calibration, right, sides),
+            curves,
+            bars,
+            aligned=True,
+            stacked=arguments.stacked,
+        ),
         [{} for _ in curves] if arguments.trace_range else None,
         names,
         figures,
@@ -1612,6 +1670,59 @@ def _vector_axes(
     calibration, positions, columns = _read_axes(axes, panel)
     right = axes.right.calibration if axes.right else None
     return axes, calibration, right, positions, columns
+
+
+def _vector_curves(
+    drawing: Drawing,
+    whole: Drawing,
+    arguments: argparse.Namespace,
+    panel: str | None,
+    origin: Point,
+) -> tuple[list[npt.NDArray[np.float64]], list[Colour], list[Colour], list[str]]:
+    """Find the curves of a vector panel, by markers, by -c options or with -n.
+
+    Returns:
+        The points of each curve, with the bounds of bars and areas after
+        them, as ``_rows`` gives them; its colour in the preview; the colour
+        it is drawn in, if it is found by colour; and the -m or -c option
+        that picks it.
+    """
+    selectors = arguments.colours or arguments.selections.get(panel)
+    if arguments.markers:
+        curves = _counted(
+            find_pdf_markers(drawing, arguments.markers, origin, key_drawing=whole),
+            arguments.markers,
+            arguments.record,
+        )
+        return curves, _series_colours(len(curves)), [], arguments.keys
+    if selectors:
+        curves = _chosen(
+            selectors,
+            lambda colours: trace_pdf_curves(drawing, colours, origin),
+            lambda colours: trace_pdf_series(drawing, colours, origin),
+            lambda style, colours: (
+                trace_pdf_areas if style == "area" else trace_pdf_bars
+            )(drawing, colours, origin),
+        )
+        inks = [selector.colour for selector in selectors]
+        options = [_written(selector) for selector in selectors]
+        return curves, _distinct(inks), inks, options
+    filling = _filling(arguments)
+    shaped = trace_pdf_areas if filling == "area" else trace_pdf_bars
+    filled = _fill_colours(_fills(drawing, origin))
+    every = [
+        *(shaped(drawing, filled, origin) if filling and filled else []),
+        *find_pdf_series(drawing, origin),
+    ]
+    found = _found(
+        every,
+        arguments,
+        panel,
+        lambda: "" if filling else _hinted(_filled_left_out(filled)),
+    )
+    inks = [series.colour for series in found]
+    curves = [_rows(series) for series in found]
+    return curves, _distinct(inks), inks, _options(found, every)
 
 
 def _record_plot(
@@ -1917,9 +2028,10 @@ def _found(
 def _options(found: Sequence[Series], every: Sequence[Series]) -> list[str]:
     """Return the -c option that picks each series found, among every series.
 
-    That is its colour, if no other series has it, or else its colour and
-    style, and its number among those of that colour and style if it is not
-    the first, such as 000000:solid2.
+    That is its colour, if no other series has it and it does not fill
+    areas, or else its colour and style, and its number among those of that
+    colour and style if it is not the first, such as 000000:solid2 or
+    1f77b4:bars.
     """
     options = []
     for series in found:
@@ -1929,7 +2041,7 @@ def _options(found: Sequence[Series], every: Sequence[Series]) -> list[str]:
         number = next(n for n, other in enumerate(same, start=1) if other is series)
         options.append(
             colour
-            if len(alike) == 1
+            if len(alike) == 1 and series.style not in FILLED
             else f"{colour}:{series.style}{number if number > 1 else ''}"
         )
     return options
@@ -1939,12 +2051,15 @@ def _chosen(
     selectors: Sequence[_Selector],
     whole: Callable[[list[Colour]], list[npt.NDArray[np.float64]]],
     styled: Callable[[list[Colour]], list[list[Series]]],
+    filled: Callable[[Style, list[Colour]], list[Series]],
 ) -> list[npt.NDArray[np.float64]]:
     """Return the points of the curve that each -c option picks.
 
-    ``whole`` traces every curve of each of the colours given as one, and
+    ``whole`` traces every curve of each of the colours given as one,
     ``styled`` finds the curves of each, told apart by style, longest
-    first.
+    first, and ``filled`` the area or the bars of each, by a style of
+    ``FILLED``, whose points have their bounds after them, as ``_rows``
+    gives them.
 
     Raises:
         ValueError: If an option is given twice, or picks no curve.
@@ -1954,21 +2069,39 @@ def _chosen(
             msg = f"-c {_written(first)} is given twice"
             raise ValueError(msg)
     plain = [selector.colour for selector in selectors if selector.style is None]
-    named = list(
-        dict.fromkeys(selector.colour for selector in selectors if selector.style)
-    )
     traced = iter(whole(plain) if plain else [])
-    series = dict(zip(named, styled(named) if named else [], strict=True))
+    series: dict[tuple[Colour, Style | None], list[Series]] = {}
+    for kind in (None, *FILLED):
+        colours = list(
+            dict.fromkeys(
+                selector.colour
+                for selector in selectors
+                if selector.style and _kind(selector.style) == kind
+            )
+        )
+        found = (
+            ([[one] for one in filled(kind, colours)] if kind else styled(colours))
+            if colours
+            else []
+        )
+        series.update(
+            ((colour, kind), one) for colour, one in zip(colours, found, strict=True)
+        )
     return [
         next(traced)
         if selector.style is None
-        else _pick(series[selector.colour], selector)
+        else _rows(_pick(series[selector.colour, _kind(selector.style)], selector))
         for selector in selectors
     ]
 
 
-def _pick(series: Sequence[Series], selector: _Selector) -> npt.NDArray[np.float64]:
-    """Return the points of the series of a colour that a -c option picks by style.
+def _kind(style: Style) -> Style | None:
+    """Return a style if it fills areas, or None for a line or markers."""
+    return style if style in FILLED else None
+
+
+def _pick(series: Sequence[Series], selector: _Selector) -> Series:
+    """Return the series of a colour that a -c option picks by style.
 
     Raises:
         ValueError: If there are too few series of that style.
@@ -1982,7 +2115,60 @@ def _pick(series: Sequence[Series], selector: _Selector) -> npt.NDArray[np.float
             else f"no {selector.style} series of colour #{colour} found"
         )
         raise ValueError(msg)
-    return alike[selector.number - 1].points
+    return alike[selector.number - 1]
+
+
+def _rows(series: Series) -> npt.NDArray[np.float64]:
+    """Return the points of a series, with the bounds of each after it, if it has any.
+
+    The bounds of bars and areas come in the order of ``BOUNDS``.
+    """
+    if series.bounds is None:
+        return series.points
+    return np.column_stack([series.points, series.bounds])
+
+
+def _bounds(curves: Sequence[npt.NDArray[np.float64]]) -> list[ErrorBars] | None:
+    """Return the bounds of the bars and areas among curves, or None if there are none.
+
+    Each curve's are as error bars through its points: the lower and left
+    bounds that ``_rows`` gives after them as their low ends, and the upper
+    and right as their high, NaN for a curve without them.
+    """
+    width = 2 + len(BOUNDS)  # x, y and the bounds
+    rows = [
+        np.pad(curve, ((0, 0), (0, width - curve.shape[1])), constant_values=np.nan)
+        for curve in curves
+    ]
+    if all(np.isnan(own[:, 2:]).all() for own in rows):
+        return None
+    return [ErrorBars(own[:, :2], own[:, [4, 2]], own[:, [5, 3]]) for own in rows]
+
+
+def _filling(arguments: argparse.Namespace) -> Style | None:
+    """Return the style in which -n finds colours that fill areas, if any is traced.
+
+    That is ``"area"`` with --areas, ``"bars"`` with --bars, or else the
+    style of a -c option that picks an area or bars, if there is one.
+    """
+    if arguments.areas or arguments.bars:
+        return "area" if arguments.areas else "bars"
+    return next(
+        (s.style for s in arguments.colours if s.style and s.style in FILLED), None
+    )
+
+
+def _hinted(left_out: str) -> str:
+    """Name the options that read colours that fill areas, if one was left out."""
+    if "as it fills areas" not in left_out:
+        return left_out
+    return f"{left_out}; give --bars to read bars, or --areas to trace areas"
+
+
+def _filled_left_out(colours: Sequence[Colour]) -> str:
+    """Say that colours were left out of a drawing as they fill areas, if any."""
+    left_out = "; ".join(f"#{bytes(c).hex()}, as it fills areas" for c in colours)
+    return f"; left out {left_out}" if left_out else ""
 
 
 def _written(selector: _Selector) -> str:
@@ -2107,6 +2293,7 @@ def _data(
     bars: Sequence[ErrorBars] | None,
     *,
     aligned: bool,
+    stacked: bool = False,
 ) -> list[npt.NDArray[np.float64]]:
     """Return the data of each curve, with the bounds of its error bars, if read.
 
@@ -2117,9 +2304,11 @@ def _data(
     With them, it also holds the bounds that ``BOUNDS`` names, lower first
     even on a reversed axis, NaN where the point has none. If ``aligned``,
     the error bars' points are the curves' own, as markers and the points in
-    a PDF are; otherwise each marker adds a row among those of its curve,
-    sorted by x, in place of a row of the curve at its point, and the
-    curve's other rows have no bounds.
+    a PDF are, and so are the bounds of bars and areas; otherwise each
+    marker adds a row among those of its curve, sorted by x, in place of a
+    row of the curve at its point, and the curve's other rows have no
+    bounds. If ``stacked``, each bar and area has its own height, as
+    ``_stacked`` gives it.
     """
     data = [
         calibration.to_data(curve)
@@ -2133,9 +2322,8 @@ def _data(
         low, high = calibration.to_data(series.low), calibration.to_data(series.high)
         low, high = np.where(flipped, high, low), np.where(flipped, low, high)
         points = calibration.to_data(series.points)
-        bounded.append(
-            np.column_stack([points, low[:, 1], high[:, 1], low[:, 0], high[:, 0]])
-        )
+        rows = np.column_stack([points, low[:, 1], high[:, 1], low[:, 0], high[:, 0]])
+        bounded.append(_stacked(rows) if stacked else rows)
     if aligned:
         return bounded
     merged = []
@@ -2146,6 +2334,24 @@ def _data(
         both = np.vstack([unbounded, marked])
         merged.append(both[np.argsort(both[:, 0], kind="stable")])
     return merged
+
+
+def _stacked(rows: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
+    """Return a series' rows with each bar's or area's value less what it stands on.
+
+    A bar's or area's value is the coordinate of its point that lies at one
+    of its bounds, y, or x for bars that run across, and it stands on the
+    other, the axis or the layer below, so the value becomes its own height,
+    negative for a bar that hangs below its baseline. Rows without bounds,
+    such as a curve's, stay as they are.
+    """
+    rows = rows.copy()
+    for value, low, high in ((1, 2, 3), (0, 4, 5)):
+        up = rows[:, value] == rows[:, high]
+        down = ~up & (rows[:, value] == rows[:, low])
+        rows[up, value] = rows[up, high] - rows[up, low]
+        rows[down, value] = rows[down, low] - rows[down, high]
+    return rows
 
 
 def _bar_dots(
@@ -2177,6 +2383,40 @@ def _bar_dots(
                         ]
         drawn.append(np.vstack(dots))
     return drawn
+
+
+def _shape_dots(
+    bounds: Sequence[ErrorBars],
+    shift: tuple[float, float] | npt.NDArray[np.float64],
+    scale: float = 1,
+) -> list[npt.NDArray[np.float64]]:
+    """Return each bar's box, or an area's edges, as dots, to draw in the preview.
+
+    ``bounds`` holds those of each series, as ``_bounds`` gives them, and
+    positions are scaled, then shifted, into the preview's pixels. A bar's
+    box is drawn with dots a pixel apart, and an area's edges with a dot at
+    each point's lower and upper bounds.
+    """
+    drawn = []
+    for series in bounds:
+        points = series.points * scale + shift
+        low, high = series.low * scale + shift, series.high * scale + shift
+        dots = [np.empty((0, 2))]
+        for (x, _), (left, bottom), (right, top) in zip(points, low, high, strict=True):
+            if math.isnan(left):  # an area, or a curve, with no bounds
+                dots.append(np.array([[x, bottom], [x, top]]).reshape(-1, 2))
+            else:
+                corners = np.array(
+                    [[left, bottom], [right, bottom], [right, top], [left, top]]
+                )
+                dots += [
+                    _dotted(start, end)
+                    for start, end in zip(
+                        corners, np.roll(corners, 1, axis=0), strict=True
+                    )
+                ]
+        drawn.append(np.vstack(dots))
+    return [dots[~np.isnan(dots).any(axis=1)] for dots in drawn]
 
 
 def _dotted(
@@ -2369,7 +2609,7 @@ def _selector(text: str) -> _Selector:
 
     The colour is written in hexadecimal as ``RRGGBB``, with or without a
     ``#``, and may be followed by a colon, a style and a number from 1, such
-    as ``000000:dashed`` or ``000000:solid2``.
+    as ``000000:dashed``, ``000000:solid2`` or ``1f77b4:bars``.
     """
     match = re.fullmatch(
         r"#?([0-9a-f]{6})(?::([a-z]+)([1-9][0-9]*)?)?", text.strip(), re.IGNORECASE

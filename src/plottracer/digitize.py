@@ -20,11 +20,23 @@ from .plot_objects import PlotObject, references, without_objects
 
 type Image = npt.NDArray[np.uint8]
 type Colour = tuple[int, int, int]
-type Style = Literal["solid", "dashed", "dotted", "dashdot", "markers"]
-"""How a series is drawn: a line by the pattern of its dashes, or markers."""
+type Style = Literal["solid", "dashed", "dotted", "dashdot", "markers", "area", "bars"]
+"""How a series is drawn: a line by the pattern of its dashes, markers, or an
+area or bars, which fill areas."""
 
-STYLES: tuple[Style, ...] = ("solid", "dashed", "dotted", "dashdot", "markers")
+STYLES: tuple[Style, ...] = (
+    "solid",
+    "dashed",
+    "dotted",
+    "dashdot",
+    "markers",
+    "area",
+    "bars",
+)
 """Every style a series can be drawn in."""
+
+FILLED: tuple[Style, ...] = ("area", "bars")
+"""The styles of series that fill areas, whose points have bounds."""
 
 AXIS_MARGIN = 3
 """Pixels beyond the axes that are ignored, so the axis lines are not traced."""
@@ -61,6 +73,7 @@ _MIN_CURVE_FRACTION = 0.75  # a curve has at least this many pixels per column
 _MIN_INK_FRACTION = 0.5  # or a thin one this much ink per column, at full strength
 _CONTRAST = 64  # a curve differs from the background by this much in some channel
 _AREA_DEPTH = 4  # a colour whose pixels lie this deep inside its shapes fills areas
+_BAR_SLACK = 2  # the edges and sizes of bars this many pixels apart or less are alike
 _LINE_SPAN = 0.6  # straight lines across this fraction of the plot are grid lines
 _LINE_GAP = 13  # and their gaps, such as dashes or curves over them, are this short
 _BACKGROUND_SHARE = 1 / 3  # a background has this many pixels of a fill's, or more
@@ -118,7 +131,7 @@ _FLAT = 1e-6  # parts of an image that vary less than this are flat
 
 @dataclass(frozen=True, slots=True, eq=False)
 class Series:
-    """A curve, or a series of markers, in a plot, and how it is drawn.
+    """A curve, a series of markers, or an area or bars, in a plot, and how it is drawn.
 
     Series that share a colour are told apart by how they are drawn, and
     curves of one colour and style by where they run.
@@ -126,19 +139,28 @@ class Series:
     Attributes:
         colour: The colour it is drawn in, as ``(red, green, blue)``.
         style: How it is drawn: ``"solid"``, ``"dashed"``, ``"dotted"`` or
-            ``"dashdot"`` for a line, by the pattern of its dashes, or
-            ``"markers"``.
-        width: The width of its line, or the size of its markers, in pixels
-            in an image or in points in a PDF file.
+            ``"dashdot"`` for a line, by the pattern of its dashes,
+            ``"markers"``, or ``"area"`` or ``"bars"`` for a colour that
+            fills areas.
+        width: The width of its line, the size of its markers, or the
+            median width of its bars across, in pixels in an image or in
+            points in a PDF file; 0 for an area.
         points: An ``(n, 2)`` array of the ``(x, y)`` positions of its
             points: those of pixel centres in an image, measured from the
-            bottom-left corner, or in points in a PDF file.
+            bottom-left corner, or in points in a PDF file. An area's lie on
+            its upper edge, and each bar's at its middle across and at its
+            end away from the bars' baseline, its value: its top, or its
+            right end for bars that run across, as ``barh`` draws them.
+        bounds: For an area or bars, an ``(n, 4)`` array of the lower and
+            upper y, and the left and right x, of each bar, or of the area
+            at each point, with NaN for x; None for a line or markers.
     """
 
     colour: Colour
     style: Style
     width: float
     points: npt.NDArray[np.float64]
+    bounds: npt.NDArray[np.float64] | None = None
 
     @property
     def name(self) -> str:
@@ -350,12 +372,17 @@ def find_colours(image: Image, count: int = 1, origin: Point = (0, 0)) -> list[C
     return curves[:count]
 
 
-def _left_out(image: Image, origin: Point) -> str:
+def _left_out(image: Image, origin: Point, *, filled: bool = False) -> str:
     """Say which colours that could be curves' were left out, and why.
 
-    See ``_reasons`` for what it says.
+    See ``_reasons`` for what it says. If ``filled``, colours that fill
+    areas are traced as such, so they are not left out.
     """
-    return _reasons(_candidates(image, origin))
+    return _reasons(
+        (colour, pixels, reason)
+        for colour, pixels, reason in _candidates(image, origin)
+        if not (filled and reason == _AREA_REASON)
+    )
 
 
 def _reasons(candidates: Iterable[tuple[Colour, int, str | None]]) -> str:
@@ -382,6 +409,7 @@ def _curve_colours(image: Image, origin: Point) -> list[Colour]:
 
 
 _GRID_REASON = "is drawn in lines across the plot, as grid lines are"
+_AREA_REASON = "fills areas"
 
 
 def _candidates(image: Image, origin: Point) -> list[tuple[Colour, int, str | None]]:
@@ -409,7 +437,7 @@ def _candidates(image: Image, origin: Point) -> list[tuple[Colour, int, str | No
         if contrast < _CONTRAST:
             reason = f"is too pale, {contrast} levels from the background"
         elif depths[index - 1] > _AREA_DEPTH:
-            reason = "fills areas"
+            reason = _AREA_REASON
         elif index in bands:
             reason = "is a band around a thinner stroke"
         elif index in outlines:
@@ -605,6 +633,240 @@ def trace_curve(image: Image, origin: Point = (0, 0)) -> npt.NDArray[np.float64]
         ValueError: If no curve is found.
     """
     return trace_curves(image, find_colours(image, 1, origin), origin)[0]
+
+
+def find_area_colours(
+    image: Image, count: int = 1, origin: Point = (0, 0)
+) -> list[Colour]:
+    """Find the colours that fill areas in a plot, as bars and area charts do.
+
+    They are the common colours that ``find_colours`` leaves out as they
+    fill areas: those whose pixels lie mostly more than ``_AREA_DEPTH``
+    pixels inside their shapes.
+
+    Args:
+        image: Colour image of a plot.
+        count: How many colours to find.
+        origin: Pixel position where the axes cross, measured from the
+            bottom-left corner.
+
+    Returns:
+        The ``count`` of them with the most pixels, most common first.
+
+    Raises:
+        ValueError: If fewer than ``count`` colours fill areas.
+    """
+    colours = _area_colours(image, origin)
+    if len(colours) < count:
+        msg = f"found only {len(colours)} of {count} colours that fill areas"
+        raise ValueError(msg if colours else "no colour fills areas")
+    return colours[:count]
+
+
+def _area_colours(image: Image, origin: Point) -> list[Colour]:
+    """Return every colour that fills areas in a plot, most pixels first."""
+    candidates = _candidates(image, origin)
+    return [colour for colour, _, reason in candidates if reason == _AREA_REASON]
+
+
+def trace_areas(
+    image: Image, colours: Sequence[Colour], origin: Point = (0, 0)
+) -> list[Series]:
+    """Trace the area that each of the given colours fills, along its edges.
+
+    Each colour picks the nearest common colour in the plot area, as in
+    ``trace_curves``, whether it fills areas or not, and its pixels are
+    those that ``trace_curves`` would take, less specks, with any lines
+    across them. Each column that they cross gives a point on the area's
+    upper edge, the top of its highest pixel there, and bounds it below by
+    the bottom of its lowest, so a band gives its lower edge too, and a
+    layer of a stack the upper edge of the layer below. An edge on the
+    bottom of the plot area lies on the x-axis, which hides it.
+
+    Args:
+        image: Colour image of a plot.
+        colours: The colour of each area, such as ``find_area_colours``
+            returns.
+        origin: Pixel position where the axes cross, measured from the
+            bottom-left corner.
+
+    Returns:
+        For each colour, a ``Series`` in the style ``"area"``, in the common
+        colour that it picks, whose points lie at the middle of each column
+        and on the area's upper edge, as pixel ``(x, y)`` positions
+        measured from the bottom-left corner, sorted by x, and whose bounds
+        are the lower and upper edges, with NaN for x.
+
+    Raises:
+        ValueError: If no common colour matches one of the colours, or two
+            of them match the same one.
+    """
+    shapes, found, left, top = _shapes(image, colours, origin)
+    height = image.shape[0]
+    areas = []
+    for in_colour, colour in zip(shapes, found, strict=True):
+        columns = np.flatnonzero(in_colour.any(axis=0))
+        shown = in_colour[:, columns]
+        rows = len(in_colour)
+        upper = height - top - shown.argmax(axis=0)
+        lowest = rows - shown[::-1].argmax(axis=0)  # one past the lowest row
+        lower = np.where(lowest == rows, origin[1], height - top - lowest)
+        nowhere = np.full((len(columns), 2), np.nan)
+        areas.append(
+            Series(
+                colour,
+                "area",
+                0,
+                np.column_stack([columns + left + 0.5, upper]).astype(np.float64),
+                np.column_stack([lower, upper, nowhere]).astype(np.float64),
+            )
+        )
+    return areas
+
+
+def trace_bars(
+    image: Image, colours: Sequence[Colour], origin: Point = (0, 0)
+) -> list[Series]:
+    """Find the bars drawn in each of the given colours, as bar charts draw them.
+
+    Each colour picks the nearest common colour in the plot area, and its
+    pixels are found, as in ``trace_areas``. Each piece of them is a bar,
+    as ``_bar_boxes`` measures its box, and an edge on the bottom or the
+    left of the plot area lies on the axis there, which hides it. The bars
+    run up from the x-axis, or across from the y-axis, as ``_bar_series``
+    tells; each bar's value is its end away from their baseline.
+
+    Args:
+        image: Colour image of a plot.
+        colours: The colour of each series of bars, such as
+            ``find_area_colours`` returns.
+        origin: Pixel position where the axes cross, measured from the
+            bottom-left corner.
+
+    Returns:
+        For each colour, a ``Series`` in the style ``"bars"``, in the common
+        colour that it picks, whose width is the median width of its bars
+        across, whose points lie at each bar's middle across and its value,
+        as pixel ``(x, y)`` positions measured from the bottom-left corner,
+        sorted along the axis that the bars stand on, and whose bounds are
+        each bar's bottom, top, left and right edges.
+
+    Raises:
+        ValueError: If no common colour matches one of the colours, or two
+            of them match the same one.
+    """
+    shapes, found, left, top = _shapes(image, colours, origin)
+    height = image.shape[0]
+    boxes = []
+    for in_colour in shapes:
+        near, upper, far, lower = _bar_boxes(in_colour).T
+        boxes.append(
+            np.column_stack(
+                [
+                    np.where(near == 0, origin[0], left + near),
+                    np.where(lower == len(in_colour), origin[1], height - top - lower),
+                    left + far,
+                    height - top - upper,
+                ]
+            )
+        )
+    return _bar_series(found, boxes, _BAR_SLACK, origin)
+
+
+def _shapes(
+    image: Image, colours: Sequence[Colour], origin: Point
+) -> tuple[list[npt.NDArray[np.bool_]], list[Colour], int, int]:
+    """Return the pixels of each colour in the plot area, whether it fills areas or not.
+
+    They are those that ``_labelled`` gives, less specks.
+
+    Returns:
+        A mask of the pixels of each colour, in the plot area; the common
+        colour that each colour picks; and the left and top edges of the
+        plot area.
+
+    Raises:
+        ValueError: If no common colour matches one of the colours, or two
+            of them match the same one.
+    """
+    labels, indices, found, left, top = _labelled(image, colours, origin)
+    return [_without_specks(labels == index) for index in indices], found, left, top
+
+
+def _bar_boxes(in_colour: npt.NDArray[np.bool_]) -> npt.NDArray[np.float64]:
+    """Return the box of each piece of a colour, as a bar draws it.
+
+    Its left and right edges are the median first column of its rows, and
+    one past the median last, and its top and bottom edges likewise its
+    columns' median first and last rows, so neither its corners, blended
+    with the background, nor a line across its end, such as an error bar,
+    move them.
+
+    Returns:
+        An ``(n, 4)`` array of the left, top, right and bottom edges of each
+        piece, in columns and rows of the mask.
+    """
+    count, pieces, stats, _ = cv2.connectedComponentsWithStats(
+        in_colour.astype(np.uint8)
+    )
+    boxes = []
+    for index in range(1, count):
+        left, top, width, height, _ = stats[index]
+        piece = pieces[top : top + height, left : left + width] == index
+        rows, columns = piece[piece.any(axis=1)], piece[:, piece.any(axis=0)]
+        boxes.append(
+            (
+                left + np.median(rows.argmax(axis=1)),
+                top + np.median(columns.argmax(axis=0)),
+                left + width - np.median(rows[:, ::-1].argmax(axis=1)),
+                top + height - np.median(columns[::-1].argmax(axis=0)),
+            )
+        )
+    return np.array(boxes, dtype=np.float64).reshape(-1, 4)
+
+
+def _bar_series(
+    colours: Sequence[Colour],
+    boxes: Sequence[npt.NDArray[np.float64]],
+    slack: float,
+    origin: Point,
+) -> list[Series]:
+    """Return the bars of each colour as a series, from the box of each bar.
+
+    ``boxes`` holds an ``(n, 4)`` array for each colour, of the left,
+    bottom, right and top edges of each bar. The bars run across, from the
+    y-axis, as ``barh`` draws them, if they are all as tall as one another,
+    within ``slack``, and not all as wide; otherwise they run up, from the
+    x-axis. Their baseline is the edge that most of them share, within
+    ``slack``, or the axis they run from if no two share one, and each bar's
+    value lies at its end further from it: so bars that hang below it, as
+    negative values do, give their bottoms, and bars stacked on others give
+    their tops. See ``Series`` for the points and bounds of bars.
+    """
+    every = np.vstack([np.empty((0, 4)), *boxes])
+    sizes = every[:, 2:] - every[:, :2]
+    alike = np.ptp(sizes, axis=0) <= slack if len(every) else np.ones(2, np.bool_)
+    across = bool(alike[1] and not alike[0])
+    turn = [1, 0, 3, 2] if across else [0, 1, 2, 3]  # so that the bars run up
+    edges = np.concatenate([every[:, turn[1]], every[:, turn[3]]])
+    shared = np.count_nonzero(np.abs(edges[:, np.newaxis] - edges) <= slack, axis=1)
+    base = edges[np.argmax(shared)] if np.any(shared > 1) else origin[1 - across]
+    found = []
+    for colour, own in zip(colours, boxes, strict=True):
+        near, low, far, high = own[:, turn].T
+        values = np.where(np.abs(high - base) >= np.abs(low - base), high, low)
+        points = np.column_stack([(near + far) / 2, values])[:, turn[:2]]
+        order = np.argsort(points[:, int(across)], kind="stable")
+        found.append(
+            Series(
+                colour,
+                "bars",
+                float(np.median(far - near)) if len(own) else 0.0,
+                points[order],
+                own[order][:, [1, 3, 0, 2]],
+            )
+        )
+    return found
 
 
 @dataclass(frozen=True, slots=True)
@@ -1001,6 +1263,33 @@ def _masks(
         ValueError: If no curve has one of the colours, two of them match the
             same curve, or one fills areas.
     """
+    labels, indices, found, left, top = _labelled(image, colours, origin)
+    for colour, index in zip(colours, indices, strict=True):
+        if _fills_areas(labels == index):
+            hexed = bytes(colour).hex()
+            msg = (
+                f"colour #{hexed} fills areas rather than a curve; give "
+                f"-c {hexed}:bars for its bars, or -c {hexed}:area for its edges"
+            )
+            raise ValueError(msg)
+    masks = [_without_bars(labels, index) for index in indices]
+    return masks, found, labels > 0, left, top
+
+
+def _labelled(
+    image: Image, colours: Sequence[Colour], origin: Point
+) -> tuple[npt.NDArray[np.intp], list[int], list[Colour], int, int]:
+    """Return the colour of each pixel in the plot area, and those that colours pick.
+
+    Returns:
+        The index of the common colour that each pixel of the plot area
+        shows, or 0; the index of the common colour that each colour picks,
+        and that colour; and the left and top edges of the plot area.
+
+    Raises:
+        ValueError: If no curve has one of the colours, or two of them match
+            the same curve.
+    """
     original, left, top = _plot_area(image, origin)
     plot = recover_greys(original)
     raw, palette, measured = _stroke_inks(plot)
@@ -1020,18 +1309,8 @@ def _masks(
     labels = aliases[
         _without_edges(raw, palette, width=5 if plot is not original else 3)
     ]
-    for colour, index in zip(colours, indices, strict=True):
-        if _fills_areas(labels == index):
-            msg = f"colour #{bytes(colour).hex()} fills areas rather than a curve"
-            raise ValueError(msg)
-    masks = [_without_bars(labels, index) for index in indices]
-    return (
-        masks,
-        [_to_colour(measured[index]) for index in indices],
-        labels > 0,
-        left,
-        top,
-    )
+    found = [_to_colour(measured[index]) for index in indices]
+    return labels, indices, found, left, top
 
 
 def _stroke_ranges(

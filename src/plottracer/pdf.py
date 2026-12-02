@@ -55,6 +55,7 @@ from .digitize import (
     Image,
     Series,
     Style,
+    _bar_series,
     _Box,
     _curve_colours,
     ink_mask,
@@ -92,6 +93,7 @@ _DOT = 2  # a dash at most this many line widths long is a dot
 _CHAIN = 3  # a line carries on one ending this many times the longer's length away,
 _BEND = 30  # turning by this many degrees or less from the ends of both
 _ON_BAR = 0.01  # a point this many points or less from a straight line lies on it
+_CROSSINGS = 1 << 20  # where lines cross edges is found this many pairs at a time
 _WHITE: Colour = (255, 255, 255)
 _SUPERSCRIPTS = str.maketrans(
     "0123456789+-\u2212=()ni",
@@ -811,6 +813,260 @@ def trace_pdf_series(
         [curve.public() for curve in series if curve.colour == found[index]]
         for index in _matched(found, colours)
     ]
+
+
+def find_pdf_area_colours(
+    drawing: Drawing, count: int = 1, origin: Point = (0, 0)
+) -> list[Colour]:
+    """Find the colours that fill areas in a plot on a page of a PDF.
+
+    They are the colours of the shapes that ``trace_pdf_areas`` and
+    ``trace_pdf_bars`` find, as ``_fills`` finds them.
+
+    Args:
+        drawing: What is drawn on the page, as ``load_pdf`` returns it.
+        count: How many colours to find.
+        origin: Position where the axes cross, in points.
+
+    Returns:
+        The ``count`` colours whose shapes fill the most area, in all, most
+        first.
+
+    Raises:
+        ValueError: If fewer than ``count`` colours fill areas.
+    """
+    colours = _fill_colours(_fills(drawing, origin))
+    if len(colours) < count:
+        msg = f"found only {len(colours)} of {count} colours that fill areas"
+        raise ValueError(msg if colours else "no colour fills areas")
+    return colours[:count]
+
+
+def trace_pdf_areas(
+    drawing: Drawing, colours: Sequence[Colour], origin: Point = (0, 0)
+) -> list[Series]:
+    """Trace the area that each of the given colours fills in a plot on a PDF's page.
+
+    The area of a colour is the shapes that paths fill in it, as ``_fills``
+    finds them, and gives a point at each corner of their outlines, within
+    their clips, on its upper edge: the highest point where an upright line
+    through the corner crosses them. It bounds the point below by the
+    lowest, so a band gives its lower edge too, and a layer of a stack the
+    upper edge of the layer below. The edges, straight between the corners,
+    are exact. Each colour picks the colour filled nearest to it, up to 96
+    levels away.
+
+    Args:
+        drawing: What is drawn on the page, as ``load_pdf`` returns it.
+        colours: The colour of each area, such as ``find_pdf_area_colours``
+            returns.
+        origin: Position where the axes cross, in points.
+
+    Returns:
+        For each colour, a ``Series`` in the style ``"area"``, whose points
+        lie on the area's upper edge, as ``(x, y)`` positions in points,
+        sorted by x, and whose bounds are the lower and upper edges, with
+        NaN for x.
+
+    Raises:
+        ValueError: If no colour filled has one of the colours, or two of
+            them match the same one.
+    """
+    fills = _fills(drawing, origin)
+    found = _fill_colours(fills)
+    areas = []
+    for index in _matched(found, colours):
+        shapes = [
+            (points, shown) for colour, points, shown in fills if colour == found[index]
+        ]
+        left = min(shown[0] for _, shown in shapes)
+        right = max(shown[2] for _, shown in shapes)
+        corners = np.vstack([points for points, _ in shapes])[:, 0]
+        xs = np.unique(
+            corners[(corners >= left - _SLACK) & (corners <= right + _SLACK)]
+        )
+        upper, lower = _crossings([points for points, _ in shapes], xs)
+        bottom = min(shown[1] for _, shown in shapes)
+        top = max(shown[3] for _, shown in shapes)
+        upper, lower = np.clip(upper, bottom, top), np.clip(lower, bottom, top)
+        nowhere = np.full((len(xs), 2), np.nan)
+        areas.append(
+            Series(
+                found[index],
+                "area",
+                0,
+                np.column_stack([xs, upper]),
+                np.column_stack([lower, upper, nowhere]),
+            )
+        )
+    return areas
+
+
+def trace_pdf_bars(
+    drawing: Drawing, colours: Sequence[Colour], origin: Point = (0, 0)
+) -> list[Series]:
+    """Find the bars drawn in each of the given colours in a plot on a PDF's page.
+
+    The bars are the shapes that paths fill, as ``_fills`` finds them, that
+    are rectangles with upright sides, within their clips, as ``_rectangle``
+    finds them; they run up from the x-axis, or across from the y-axis, and
+    each bar's value is its end away from their baseline, as
+    ``trace_bars`` finds them in an image. Each colour picks the colour
+    filled nearest to it, up to 96 levels away.
+
+    Args:
+        drawing: What is drawn on the page, as ``load_pdf`` returns it.
+        colours: The colour of each series of bars, such as
+            ``find_pdf_area_colours`` returns.
+        origin: Position where the axes cross, in points.
+
+    Returns:
+        For each colour, a ``Series`` in the style ``"bars"``, as
+        ``trace_bars`` returns it, in points.
+
+    Raises:
+        ValueError: If no colour filled has one of the colours, or two of
+            them match the same one.
+    """
+    fills = _fills(drawing, origin)
+    found = _fill_colours(fills)
+    picked = [found[index] for index in _matched(found, colours)]
+    boxes = [
+        np.array(
+            [
+                box
+                for colour, points, shown in fills
+                if colour == wanted and (box := _rectangle(points, shown))
+            ],
+            dtype=np.float64,
+        ).reshape(-1, 4)
+        for wanted in picked
+    ]
+    return _bar_series(picked, boxes, _SLACK, origin)
+
+
+def _fills(
+    drawing: Drawing, origin: Point
+) -> list[tuple[Colour, npt.NDArray[np.float64], Box]]:
+    """Return the shapes filled in a plot on a page, with their colours and clips.
+
+    Each is a subpath of a path filled in a colour, closed or not, as
+    filling closes it, with the box it is shown in: its clip, right of and
+    above the axes. Those filled in the colour of a background, as
+    ``_backgrounds`` finds them, such as a legend's frame, that fill no area,
+    as lines do, that a form holds as a marker, at most ``_MARKER_SIZE``
+    points across, that lie wholly beyond the box they are shown in, or whose
+    box's middle lies in a mask, as a legend's keys do, are left out.
+    """
+    backgrounds = _backgrounds(drawing, origin)
+    fills = []
+    corner = (origin[0], origin[1], math.inf, math.inf)
+    for path in drawing.paths:
+        shown = _overlap(path.clip, corner)
+        if path.fill is None or path.fill in backgrounds or shown is None:
+            continue
+        for points in path.subpaths:
+            low, high = points.min(axis=0), points.max(axis=0)
+            middle = (float((low[0] + high[0]) / 2), float((low[1] + high[1]) / 2))
+            if (
+                (high - low).min() <= _FLAT
+                or (path.anchor is not None and (high - low).max() <= _MARKER_SIZE)
+                or _overlap((*low, *high), shown) is None
+            ):
+                continue
+            if not any(_holds(mask, middle) for mask in drawing.masks):
+                fills.append((path.fill, points, shown))
+    return fills
+
+
+def _backgrounds(drawing: Drawing, origin: Point) -> set[Colour]:
+    """Return the colours that fill the backgrounds of a plot on a page.
+
+    A background is a filled rectangle that holds the corner where the axes
+    cross, and reaches as far as the straight lines drawn from there along
+    the axes, the axis lines, as the backgrounds of the page and of the axes
+    do. Areas and bars that start in the corner reach less far.
+    """
+    ends = np.array(origin, dtype=np.float64)  # how far the axis lines reach
+    for path in drawing.paths:
+        for points in path.subpaths if path.stroke else ():
+            low, high = points.min(axis=0), points.max(axis=0)
+            near = np.abs(np.array([low, high]) - origin) <= _SLACK
+            if near[:, 1].all() and near[0, 0]:  # along the x-axis, from the corner
+                ends[0] = max(ends[0], high[0])
+            if near[:, 0].all() and near[0, 1]:  # up the y-axis
+                ends[1] = max(ends[1], high[1])
+    colours = set()
+    whole = (-math.inf, -math.inf, math.inf, math.inf)
+    for path in drawing.paths:
+        if path.fill is None or not path.subpaths:
+            continue
+        box = _rectangle(path.subpaths[0], whole)
+        if box is not None and np.all(
+            (np.array(box[:2]) <= np.add(origin, _SLACK))
+            & (np.array(box[2:]) >= ends - _SLACK)
+        ):
+            colours.add(path.fill)
+    return colours
+
+
+def _fill_colours(
+    fills: Sequence[tuple[Colour, npt.NDArray[np.float64], Box]],
+) -> list[Colour]:
+    """Return the colours of filled shapes, as ``_fills`` finds them, most first."""
+    areas: dict[Colour, float] = {}
+    for colour, points, _ in fills:
+        x, y = points.T
+        twice = np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))
+        areas[colour] = areas.get(colour, 0) + abs(float(twice)) / 2
+    return sorted(areas, key=lambda colour: -areas[colour])
+
+
+def _crossings(
+    shapes: Sequence[npt.NDArray[np.float64]], xs: npt.NDArray[np.float64]
+) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
+    """Return the highest and lowest points where upright lines cross shapes' outlines.
+
+    ``xs`` holds where each line lies, and each shape the points that its
+    outline passes through, closed. An upright piece of an outline, along a
+    line, crosses it at both ends.
+    """
+    pieces = np.vstack(
+        [np.hstack([points, np.roll(points, -1, axis=0)]) for points in shapes]
+    )
+    x0, y0, x1, y1 = pieces.T
+    left, right = np.minimum(x0, x1), np.maximum(x0, x1)
+    run = x1 - x0
+    slope = np.divide(y1 - y0, run, out=np.zeros_like(run), where=run != 0)
+    highest, lowest = [], []
+    step = max(1, _CROSSINGS // len(pieces))
+    for start in range(0, len(xs), step):
+        x = xs[start : start + step, np.newaxis]
+        crossing = (left <= x) & (x <= right)
+        at = y0 + (x - x0) * slope
+        other = np.where(run == 0, y1, at)  # the other end of an upright piece
+        highest.append(np.where(crossing, np.maximum(at, other), -np.inf).max(axis=1))
+        lowest.append(np.where(crossing, np.minimum(at, other), np.inf).min(axis=1))
+    return np.concatenate([np.empty(0), *highest]), np.concatenate(
+        [np.empty(0), *lowest]
+    )
+
+
+def _rectangle(points: npt.NDArray[np.float64], shown: Box) -> Box | None:
+    """Return the box of a shape within the box it is shown in, if a rectangle.
+
+    It is one if its sides are upright and across, so each of its points
+    lies at a corner of its box, within ``_FLAT``, and it has all four
+    corners; otherwise None.
+    """
+    low, high = points.min(axis=0), points.max(axis=0)
+    at_low, at_high = np.abs(points - low) <= _FLAT, np.abs(points - high) <= _FLAT
+    corners = {(bool(x), bool(y)) for x, y in at_low}
+    if not np.all(at_low ^ at_high) or corners != set(
+        itertools.product((False, True), repeat=2)
+    ):
+        return None
+    return _overlap((*low, *high), shown)
 
 
 def find_pdf_markers(

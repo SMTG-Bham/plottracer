@@ -25,7 +25,16 @@ type Curve = Callable[[npt.NDArray[np.float64]], npt.NDArray[np.float64]]
 
 HERE = Path(__file__).parent
 # Also saved as PDF files.
-ALSO_PDF = {"errorbars", "labelled", "logarithmic", "markers", "series", "styles"}
+ALSO_PDF = {
+    "areas",
+    "bars",
+    "errorbars",
+    "labelled",
+    "logarithmic",
+    "markers",
+    "series",
+    "styles",
+}
 # Also saved as SVG files: name.svg with text drawn as glyph outlines, as
 # matplotlib draws it by default, and name-text.svg with text as text.
 ALSO_SVG = {"labelled", "logarithmic", "markers", "series", "rasterised"}
@@ -121,6 +130,19 @@ def lull(x: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
     """Return a slower cosine wave about 0.6, the lowest series with error bars."""
     return 0.6 + 0.15 * np.cos(x / 2)
 
+
+def load(x: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
+    """Return a slow sine wave about 1.2, the lower layer of the stacked areas."""
+    return 1.2 + 0.4 * np.sin(x / 2)
+
+
+def surge(x: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
+    """Return a bump of 1.2 at x = 6 on 0.4, the upper layer of the stacked areas."""
+    return 0.4 + 1.2 * np.exp(-((x - 6) ** 2) / 2)
+
+
+# The heights of the blue and orange bars at x of 1 to 5.
+BARS = ([3, 5, 2, 6, 4], [4, 2, 6, 3, 5])
 
 # The colour, format and curve of each series with error bars, and its errors:
 # symmetric, longer above than below, across and up and down, and without caps.
@@ -251,6 +273,37 @@ def draw_errorbars(name: str) -> None:
         )
     axes.set(xlabel="Time (s)", ylabel="Voltage (mV)", xlim=(0, 10), ylim=(0, 4))
     axes.spines[["top", "right"]].set_visible(False)
+    save(name, figure, axes, [(0, 0), (10, 0), (0, 1)])
+
+
+def draw_bars(name: str) -> None:
+    """Draw two series of bars side by side at x of 1 to 5, and print the points.
+
+    The blue bars are BARS[0] tall and the orange ones BARS[1], each 0.4
+    wide, either side of their x, with a legend. Saved as a PDF too.
+    """
+    figure, axes = plt.subplots(figsize=(6.4, 4), dpi=100)
+    x = np.arange(1, 6)
+    for heights, shift, label in zip(
+        BARS, (-0.2, 0.2), ("North", "South"), strict=True
+    ):
+        axes.bar(x + shift, heights, 0.4, label=label)
+    axes.set(xlabel="Site", ylabel="Yield (t)", ylim=(0, 8))
+    axes.legend(loc="upper left")
+    save(name, figure, axes, [(1, 0), (5, 0), (1, 8)])
+
+
+def draw_areas(name: str) -> None:
+    """Draw a stack of two areas over x from 0 to 10, and print the points.
+
+    The lower layer is load(x) thick and the upper one surge(x), with a
+    legend clear of them. Saved as a PDF too.
+    """
+    figure, axes = plt.subplots(figsize=(6.4, 4), dpi=100)
+    x = np.linspace(0, 10, 200)
+    axes.stackplot(x, load(x), surge(x), labels=["Base", "Peak"])
+    axes.set(xlabel="Time (h)", ylabel="Power (kW)", xlim=(0, 10), ylim=(0, 4))
+    axes.legend(loc="upper right")
     save(name, figure, axes, [(0, 0), (10, 0), (0, 1)])
 
 
@@ -580,3 +633,5 @@ draw_skewed("skewed", damped, 1)
 draw_rasterised("rasterised", {"tab:blue": decay, "tab:orange": growth})
 draw_scatter("scatter", decay, growth)
 draw_errorbars("errorbars")
+draw_bars("bars")
+draw_areas("areas")

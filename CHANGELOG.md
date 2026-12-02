@@ -55,6 +55,20 @@
   were dropped, without a warning. A colour that looks like markers alone but
   cannot be read so, as when every marker has error bars, warns
   `#1f77b4 looks like markers; give -m X,Y at one of them`.
+- Bar charts are read with `--bars`, or `-c RRGGBB:bars`: each bar's middle
+  and value, the end away from the bars' baseline, with its edges as
+  `y_low`, `y_high`, `x_low` and `x_high` columns. Bars that run across, as
+  `barh` draws them, grouped bars, stacked bars and bars below the baseline
+  are read too, exactly in PDF and SVG files. Bar charts gave no data: their
+  bars were left out as filled areas.
+- Area charts and stacked area charts are traced along the upper edges of
+  their areas with `--areas`, or `-c RRGGBB:area`, with the lower edges as
+  `y_low`, exactly in PDF and SVG files; so are bands picked with `-c`.
+  `--stacked` gives each bar's and area's own height, less the layer below.
+  The message that a colour was left out as it fills areas names these
+  options. `find_area_colours`, `trace_bars` and `trace_areas`, and their PDF
+  counterparts, do the same in Python, and `Series` has the `bounds` of bars
+  and areas.
 
 ## 0.2.0 (2026-11-26)
 

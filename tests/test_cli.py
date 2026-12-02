@@ -1431,7 +1431,7 @@ def test_accepts_points_with_spaces_and_exponents(
         ([*SERIES, "-c", "000000:solid0"], "expected a colour written as RRGGBB"),
         (
             [*SERIES, "-c", "000000:wavy"],
-            "expected a style of solid, dashed, dotted, dashdot, markers, got",
+            "expected a style of solid, dashed, dotted, dashdot, markers, area, bars,",
         ),
         ([*SERIES, "-n", "2", "-c", "000000"], "not allowed with argument"),
         ([*SERIES, "-c", "000000", "-m", "1,1"], "not allowed with argument"),
