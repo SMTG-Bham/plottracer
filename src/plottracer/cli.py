@@ -275,6 +275,7 @@ def _run(options: argparse.Namespace, inputs: set[Path]) -> int:
         if arguments.record:
             records.append(arguments.record)
         try:
+            _check_exists(arguments.image, source)
             if arguments.record:
                 arguments.record.sha256 = metadata.digest(arguments.image)
             if batch:
@@ -297,6 +298,13 @@ def _run(options: argparse.Namespace, inputs: set[Path]) -> int:
     if options.metadata:
         metadata.save(options.metadata, options.argv, records)
     return status
+
+
+def _check_exists(path: Path, source: str) -> None:
+    """Report a missing input alike for every kind of file."""
+    if not path.exists():
+        msg = f"no such file: {source!r}"
+        raise FileNotFoundError(msg)
 
 
 def _prepare_batch_input(

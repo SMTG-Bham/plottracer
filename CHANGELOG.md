@@ -5,6 +5,8 @@
 - Read EPS, PostScript and Illustrator plots from the CLI or with
   `load_postscript`. PDF-compatible AI uses the PDF reader directly.
   PostScript inputs use Ghostscript to preserve vector paths for extraction.
+- A missing input is reported as `no such file: 'name'`, whatever its kind.
+  A PDF was reported by its path alone.
 
 ## 0.2.0 (2026-11-26)
 

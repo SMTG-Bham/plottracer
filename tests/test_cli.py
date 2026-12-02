@@ -1232,7 +1232,7 @@ def test_can_be_cancelled(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.parametrize(
     ("arguments", "message"),
     [
-        (["missing.png", *POINTS, *LOCATIONS], "cannot read image"),
+        (["missing.png", *POINTS, *LOCATIONS], "no such file: 'missing.png'"),
         ([*SPECTRUM, "-l", "80,44"], "got 3 data points but 1 pixel locations"),
         ([*SPECTRUM, *LOCATIONS, "--preview", "no/such/dir.png"], "cannot write"),
         (
@@ -1278,7 +1278,6 @@ def test_can_be_cancelled(monkeypatch: pytest.MonkeyPatch) -> None:
         ),
         ([*MARKERS, "-m", "148,18", "-m", "600,18"], "found no marker near 600,18"),
         ([LABELLED_PDF, "--page", "2"], "'" + LABELLED_PDF + "' has no page 2"),
-        (["missing.svg"], "cannot read SVG 'missing.svg'"),
         (
             [str(EXAMPLES / "series.pdf"), *POINTS, "-l", "0,0", "-l", "999,0"],
             "the -l location 999,0 lies outside the page read, 0,0,460.8,288",
@@ -1443,12 +1442,25 @@ def test_batch_reuses_clicked_points_and_first_colour_order(
     }
 
 
+@pytest.mark.parametrize(
+    "name", ["missing.png", "missing.svg", "missing.pdf", "missing.eps"]
+)
+def test_reports_missing_inputs_alike(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str
+) -> None:
+    path = str(tmp_path / name)
+    assert main([path, "--metadata", str(tmp_path / "run.json")]) == 1
+    assert capsys.readouterr().err == f"plottracer: error: no such file: {path!r}\n"
+    (record,) = json.loads((tmp_path / "run.json").read_text())["inputs"]
+    assert record["error"] == f"no such file: {path!r}"
+
+
 def test_batch_continues_after_failed_inputs(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     assert main(["missing.png", *SERIES, LABELLED_PDF, "--no-level", "-n", "1"]) == 1
     captured = capsys.readouterr()
-    assert "missing.png: error: cannot read image" in captured.err
+    assert "missing.png: error: no such file: 'missing.png'" in captured.err
     assert f"{LABELLED_PDF}: error: --level" in captured.err
     rows = list(csv.DictReader(captured.out.splitlines()))
     assert {row["source"] for row in rows} == {SERIES[0]}
