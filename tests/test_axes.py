@@ -1346,10 +1346,10 @@ def test_reads_no_words_where_ocr_finds_none(monkeypatch: pytest.MonkeyPatch) ->
     assert _read_words(plot()) == []
 
 
-def right_labels(values: Sequence[str]) -> list[_Text]:
+def right_labels(values: Sequence[str], left: float = 360) -> list[_Text]:
     """Return labels of a second y-axis, beyond the x-axis line, aligned left."""
     return [
-        _Text(value, 360, 73 + 60 * i, 380, 87 + 60 * i)
+        _Text(value, left, 73 + 60 * i, left + 20, 87 + 60 * i)
         for i, value in enumerate(values)
     ]
 
@@ -1361,7 +1361,7 @@ def short_plot() -> Image:
     return image
 
 
-def test_refuses_a_second_y_axis(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_reads_a_second_y_axis(monkeypatch: pytest.MonkeyPatch) -> None:
     labels = [
         *x_labels(["0", "1", "2"]),
         *y_labels(["0", "1", "2"]),
@@ -1369,29 +1369,45 @@ def test_refuses_a_second_y_axis(monkeypatch: pytest.MonkeyPatch) -> None:
     ]
     monkeypatch.setattr(axes, "_read_text", lambda _image: labels)
 
-    with pytest.raises(ValueError, match="second y-axis, on the right"):
-        read_axes(short_plot())
+    found = read_axes(short_plot())
+
+    right = found.right
+    assert right is not None
+    assert right.y_ticks == ((80.0, 0.0), (140.0, 50.0), (200.0, 100.0))
+    assert right.x_ticks == found.x_ticks
+    assert right.y_title is None
+    # Without a line, the axis lies just beyond its labels' left ends, as the
+    # tick marks and their padding take 0.6 label heights.
+    assert right.calibration.origin[0] == pytest.approx(360 - 0.6 * 14)
+    assert right.calibration.origin[1] == found.calibration.origin[1]
+    np.testing.assert_allclose(
+        right.calibration.to_data([(200, 110), (200, 170)]),
+        [(1.5, 25), (1.5, 75)],
+    )
+    assert found.y_colour is None
+    assert right.y_colour is None
 
 
 @pytest.mark.parametrize(
-    "right",
+    ("right", "left"),
     [
-        ["0", "1", "2"],  # the left axis's values again
-        ["0", "5", "1"],  # not in line, so not an axis
-        ["0", "1"],  # too few labels
+        (["0", "1", "2"], 360),  # the left axis's values again
+        (["0", "5", "1"], 360),  # not in line, so not an axis
+        (["0", "1"], 360),  # too few labels
+        (["0", "50", "100"], 380),  # beyond the bar of a colour bar
     ],
 )
-def test_accepts_other_labels_on_the_right(
-    monkeypatch: pytest.MonkeyPatch, right: list[str]
+def test_reads_no_second_y_axis_from_other_labels_on_the_right(
+    monkeypatch: pytest.MonkeyPatch, right: list[str], left: float
 ) -> None:
     labels = [
         *x_labels(["0", "1", "2"]),
         *y_labels(["0", "1", "2"]),
-        *right_labels(right),
+        *right_labels(right, left),
     ]
     monkeypatch.setattr(axes, "_read_text", lambda _image: labels)
 
-    read_axes(short_plot())
+    assert read_axes(short_plot()).right is None
 
 
 def test_finds_a_second_y_axis_without_axis_lines(
@@ -1400,11 +1416,103 @@ def test_finds_a_second_y_axis_without_axis_lines(
     labels = [
         *x_labels(["0", "1", "2"]),
         *y_labels(["0", "1", "2"]),
-        *right_labels(["5", "6", "7"]),
+        *right_labels(["5", "6", "7"], 380),
     ]
 
-    with pytest.raises(ValueError, match="second y-axis"):
-        read(monkeypatch, labels, lines=False)
+    right = read(monkeypatch, labels, lines=False).right
+
+    # Without an x-axis line, labels further out are read too.
+    assert right is not None
+    assert [value for _, value in right.y_ticks] == [5, 6, 7]
+
+
+RED = (214, 39, 40)
+
+
+def framed_plot() -> Image:
+    """Draw a plot framed on the right at x = 350, with tick marks beyond it.
+
+    The right-hand tick marks lie a pixel below the middles of the labels
+    that ``right_labels`` gives, and those labels are inked in red.
+    """
+    image = short_plot()
+    image[HEIGHT - 260 : HEIGHT - AXIS_LINES[1], 350] = RED
+    for y in (79, 139, 199):
+        image[HEIGHT - y - 1, 351:354] = RED
+    for i in range(3):
+        image[HEIGHT - 85 - 60 * i : HEIGHT - 75 - 60 * i, 362:368] = RED
+    return image
+
+
+def test_reads_a_second_y_axis_at_its_line_and_tick_marks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    labels = [
+        *x_labels(["0", "1", "2"]),
+        *y_labels(["0", "1", "2"]),
+        *right_labels(["1", "2", "3"]),
+        text("1e-3", 330, 230),  # its scale factor, which ends at its line
+        text("Current (A)", 395, 140, width=10),  # its title, written upwards
+    ]
+    monkeypatch.setattr(axes, "_read_text", lambda _image: labels)
+    strips = []
+
+    def read_upwards(
+        _image: Image, _ink: Image, right: int, *, left: int = 0
+    ) -> list[_Text]:
+        strips.append((left, right))
+        return [_Text("Current (A)", 80, 390, 200, 400)]  # transposed
+
+    monkeypatch.setattr(axes, "_read_upwards", read_upwards)
+
+    right = read_axes(framed_plot()).right
+
+    assert right is not None
+    assert right.calibration.origin == (350.5, 59.5)
+    # The marks lie a pixel off the middles, but within the slack of 2.
+    assert right.y_ticks == ((80.0, 0.001), (140.0, 0.002), (200.0, 0.003))
+    assert right.y_title == "Current (A)"
+    assert strips == [(390, WIDTH)]
+    assert right.y_colour == RED
+
+
+def test_snaps_the_ticks_of_a_second_y_axis_to_its_tick_marks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Labels a third of the way between ticks, as rotated labels can lie.
+    labels = [
+        *x_labels(["0", "1", "2"]),
+        *y_labels(["0", "1", "2"]),
+        *(
+            dataclasses.replace(label, bottom=label.bottom + 5, top=label.top + 5)
+            for label in right_labels(["1", "2", "3"])
+        ),
+    ]
+    monkeypatch.setattr(axes, "_read_text", lambda _image: labels)
+
+    right = read_axes(framed_plot()).right
+
+    assert right is not None
+    assert [pixel for pixel, _ in right.y_ticks] == [79.5, 139.5, 199.5]
+
+
+def test_marks_a_y_axis_by_the_colour_of_its_title_or_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    labels = [
+        *x_labels(["0", "1", "2"]),
+        *y_labels(["0", "1", "2"]),
+        text("Voltage", 10, 140, width=14),
+    ]
+    monkeypatch.setattr(axes, "_read_text", lambda _image: labels)
+    monkeypatch.setattr(axes, "_read_upwards", lambda *_args, **_options: [])
+    image = plot()
+    image[HEIGHT - 150 : HEIGHT - 130, 6:14] = (31, 119, 180)  # the title, in blue
+    assert read_axes(image).y_colour == (31, 119, 180)
+
+    image = plot()
+    image[:, AXIS_LINES[0]] = (44, 160, 44)  # the axis line, in green
+    assert read_axes(image).y_colour == (44, 160, 44)
 
 
 def test_refuses_y_axis_tick_labels_only_on_the_right(

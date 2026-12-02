@@ -150,6 +150,10 @@ in blue, so you can check the result at a glance:
 | `-p`, `--point X,Y` | Data coordinates of a reference point. Repeat for at least three. Default: [read the axes](#reading-the-axes). |
 | `-l`, `--location X,Y` | Pixel position of each reference point, in the same order. Default: click on them. |
 | `--log AXES` | The axes of the `-p` reference points that are logarithmic: `x`, `y` or `xy`. Default: neither. |
+| `-p2`, `--point2 X,Y` | Data coordinates of a reference point on the scale of a second y-axis, on the right, such as one of its labelled ticks, with `-p` for the left. Repeat for at least two. See [Two y-axes](#two-y-axes). |
+| `-l2`, `--location2 X,Y` | Position of each `-p2` reference point, in the same order. Default: click on them. |
+| `--log-y2` | The second y-axis of the `-p2` reference points is logarithmic. |
+| `--y2 RRGGBB[:STYLE]` or `--y2 X,Y` | A curve plotted against a second y-axis, on the right, picked as `-c` picks it, or by its `-m` key's position. Repeat for each. Default: tell from the colours of the axes and the legend. See [Two y-axes](#two-y-axes). |
 | `-n`, `--series N` | Trace N curves, those of the most common colours first, or in a PDF file the longest, and print the matching `-c` options. Default: 1. |
 | `-c`, `--colour RRGGBB[:STYLE]` | Hexadecimal colour of a curve to trace, such as `1f77b4`, with a style to pick one of several curves of that colour, such as `000000:dashed`. Repeat for several curves. See [Several curves](#several-curves). |
 | `-m`, `--marker X,Y` | Pixel position of the marker in a series' legend key, or in a PDF file its position in points, to find the series by its markers' shape and colour. Repeat for each series. See [Markers](#markers). |
@@ -652,8 +656,9 @@ work as before.
   so the margins that plotting libraries leave inside the axes are kept. If
   there are no axis lines, it starts just beyond the tick labels and their
   tick marks.
-- A plot with a second y-axis on the right, with other values than the left
-  one, cannot be read: crop the right axis out, or give `-p`.
+- A second y-axis on the right, with other values than the left one, is
+  read too, and each curve is written in the units of its own axis; see
+  [Two y-axes](#two-y-axes).
 - The titles are the nearest text below the x-axis tick labels and left of the
   y-axis ones, centred anywhere along their axes, so a title aligned with
   either end of its axis is read too. A title can run over several lines, as a
@@ -724,6 +729,97 @@ plottracer: y-axis "Voltage (mV)" with ticks at 0, 0.5, 1, 1.5, 2, 2.5
 ```
 
 When a plot's labels cannot be read, give `-p` as before.
+
+### Two y-axes
+
+Plots with a second y-axis on the right, as matplotlib's `twinx` and
+spreadsheets' secondary axes draw them, are read with both y-axes, and each
+curve is written in the units of the axis it is plotted against:
+
+```bash
+plottracer twinx.pdf -n 2 --y2 ff7f0e
+```
+
+```text
+plottracer: x-axis with ticks at 0, 2, 4, 6, 8, 10
+plottracer: y-axis with ticks at 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5
+plottracer: right y-axis with ticks at -100, -75, -50, -25, 0, 25, 50, 75, 100
+plottracer: colours: -c 1f77b4 -c ff7f0e
+```
+
+```text
+series,x,y,y2
+1,-1.11905e-07,1.5,
+...
+2,-1.11905e-07,,100
+...
+```
+
+The values of the curves plotted against the right y-axis go in a column of
+their own, after the y column, named after the right axis's title, or `y2`,
+with `(right)` after it if the left axis has the same title. Each row leaves
+empty the y column of the other axis. A CSV of several plots or inputs, of
+which only some have a second y-axis, has the column, empty for the rest.
+
+The right y-axis is read as the left one is, from the column of tick labels
+just beyond the right end of the x-axis, aligned on the left. If the x-axis
+has a line, the labels start within two label heights of its end, where the
+right-hand axis line is: the labels of a colour bar lie further out, beyond
+the bar, and are not taken for an axis. Its ticks lie at
+its tick marks, right of its axis line, and a scale factor or offset printed
+above it, ending at the line, as matplotlib prints `1e7` there, applies to
+it. Its title is the text right of its labels, written upwards, as
+matplotlib writes it, downwards, as spreadsheets do, or across. A copy of
+the left y-axis on the right, with the same values, is no second axis.
+
+Which axis a curve is plotted against is taken, in turn, from:
+
+1. `--y2`, given for each curve plotted against the right axis, as `-c`
+   picks it, such as `--y2 ff7f0e`, or for a series of markers as `-m` does,
+   by its key's position, such as `--y2 380.5,240`. The other curves are
+   plotted against the left axis.
+2. The colours of the axes, as plots often colour each y-axis like its
+   curves: each axis's colour is that of its tick labels, or else of its
+   title, or else of its axis line, if not black or grey. A curve within 64
+   levels of an axis's colour, by the distance between their red, green and
+   blue levels, is plotted against that axis, the nearer if both. If only
+   one axis has a colour, a curve not near it is plotted against the other.
+3. The curve's name in the legend: a name such as `Voltage` is plotted
+   against the axis titled `Voltage (V)`, whose words before any bracket or
+   slash are all words of the name, or whose title holds all the words of
+   the name, if only one axis's title does.
+
+If none of these shows which axis a curve is plotted against, plottracer
+stops and names the curves to give `--y2` for:
+
+```text
+plottracer: error: the plot has a second y-axis, on the right, but nothing shows which curves are plotted against it; give --y2 for each that is, of 1f77b4 and ff7f0e
+```
+
+A `--y2` option that picks a curve of a plot without a second y-axis, such
+as another panel of the figure, is warned of, and the curve is written
+against the y-axis that the plot has.
+
+To calibrate the right axis by hand, give `-p` and `-l` for the left axis as
+before, and `-p2` and `-l2` for two or more points on the right axis's
+scale, such as two of its labelled ticks, with `--log-y2` if it is
+logarithmic. Only the y values of the `-p2` points are used: the x-axis is
+the left axis's. Without `-l2`, plottracer asks you to click on the `-p2`
+points too, and prints the `-l2` options to reuse. Give `--y2` too, as
+without axes read there are no colours or titles to tell the curves apart
+by.
+
+`--metadata` records the right axis as `y2`, with its ticks, title, offset,
+the x position of its line and its colour, and each series' axis, as
+`"right": true`; `--axes-from` reads them again, and the command it records
+gives `--y2` for each curve on the right.
+
+Tested on matplotlib's `twinx` plot, with `sin(x) + 1.5` on the left axis and
+`100 cos(x)` on the right: from the PDF and SVG files, the orange curve came
+out within 4.7e-5 and 2.1e-6 of `100 cos(x)`, the same as from a plot of it
+alone, as PDFium gives positions in a PDF file to single precision. From the
+PNG at 100 dpi, the curves lay within 0.84% and 0.76% of their axes' ranges,
+over the x range they were drawn on, against 0.90% for the left curve alone.
 
 ### Logarithmic axes
 
@@ -1213,6 +1309,12 @@ axes = read_axes(image)
 data = axes.calibration.to_data(trace_curve(image, axes.calibration.origin))
 print(axes.x_title, axes.y_title)  # Time (s) Voltage (mV)
 ```
+
+A second y-axis, on the right, is `axes.right`: axes of its own, which share
+the x-axis, whose `calibration` maps the curves plotted against it to its
+units, or None if there is none. `axes.y_colour`, and `axes.right.y_colour`,
+are the colours that mark each y-axis, if any, as
+[Two y-axes](#two-y-axes) describes.
 
 For logarithmic axes, pass `x_log=True` or `y_log=True` to
 `Calibration.from_points`; `read_axes` sets them itself.

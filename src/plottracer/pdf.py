@@ -8,6 +8,7 @@ import math
 import os
 import re
 import warnings
+from collections import Counter
 from collections.abc import Callable, Collection, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
@@ -17,20 +18,25 @@ import numpy.typing as npt
 
 from . import legends, pdf_figures
 from .axes import (
+    _AXIS_REACH,
     _LINE_COVER,
+    _RIGHT_REACH,
     _SNAP_REACH,
     Axes,
+    _beside,
     _beyond,
-    _check_one_y_axis,
     _decimal_comma,
     _factor,
     _in_line,
     _lines,
     _lowest_row,
+    _marking,
     _normal,
     _NoTicksError,
     _number,
     _reading,
+    _right_column,
+    _right_scale,
     _scales,
     _scaling,
     _Text,
@@ -201,7 +207,8 @@ class _Char:
     takes, and across the text over its ink. ``advance`` is how far along the
     text the next character starts, or None if the text is slanted, so that
     the box cannot show it. ``angle`` is the angle in degrees, anticlockwise
-    from across, at which the text runs, and ``size`` its font size.
+    from across, at which the text runs, ``size`` its font size, and
+    ``colour`` the colour it is filled in, or None if not known.
     """
 
     text: str
@@ -210,6 +217,7 @@ class _Char:
     size: float
     angle: float
     advance: float | None
+    colour: Colour | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -449,8 +457,13 @@ def read_pdf_axes(drawing: Drawing) -> Axes:
     without a mark that near keeps its tick at its middle.
 
     The titles are found as ``read_axes`` finds them, from the text beyond
-    the tick labels. A y-axis title written upwards is read along its lines,
-    as written.
+    the tick labels. A y-axis title written upwards or downwards is read
+    along its lines, as written.
+
+    A second y-axis, on the right, with other values than the left's, is
+    read as axes of its own, as ``_right_axes`` reads it. The colour that
+    marks each y-axis, if any, is that of most of its tick labels, or else
+    of its title, or else of its axis line, as the file gives them.
 
     Args:
         drawing: What is drawn on the page, as ``load_pdf`` returns it.
@@ -461,9 +474,8 @@ def read_pdf_axes(drawing: Drawing) -> Axes:
 
     Raises:
         ValueError: If an axis has too few tick labels in line, or has them
-            on the far side of the plot, text where its offset would be that
-            does not read as one, or the plot has a second y-axis, on the
-            right, with other values.
+            on the far side of the plot, or text where its offset would be
+            that does not read as one.
     """
     texts = list(drawing.texts)
     if _decimal_comma(texts):
@@ -503,13 +515,13 @@ def read_pdf_axes(drawing: Drawing) -> Axes:
     x_positions = _ticks(lines, origin[1], x_ends, height)
     y_positions = _ticks(across, origin[0], y_ends, height)
 
-    words = _without_second_lines(
+    every = _without_second_lines(
         [text for text in texts if text not in {*x_labels, *y_labels}], x_labels
     )
     (x_scale, x_offset), (y_scale, y_offset) = _scales(
-        words, origin, x_labels, y_labels
+        every, origin, x_labels, y_labels
     )
-    words = [word for word in words if not _scaling(word)]
+    words = [word for word in every if not _scaling(word)]
     end = x_axis[1] if x_axis else max(t.right for t in x_labels)
     top = y_axis[1] if y_axis else max(t.top for t in y_labels)
     x_span = (origin[0], max(end, x_labels[-1].right))
@@ -527,8 +539,7 @@ def read_pdf_axes(drawing: Drawing) -> Axes:
     calibration = Calibration.from_ticks(
         x_ticks, y_ticks, origin, x_log=x_log, y_log=y_log
     )
-    _check_one_y_axis(numbers, end, calibration, None, height)
-    return Axes(
+    axes = Axes(
         calibration,
         x_ticks,
         y_ticks,
@@ -536,7 +547,123 @@ def read_pdf_axes(drawing: Drawing) -> Axes:
         y_title,
         x_offset * x_factor,
         y_offset * y_factor,
+        y_colour=_marking(
+            _text_colour(y_labels),
+            _text_colour(_beside(words, y_labels, y_span)),
+            _line_colour(drawing, origin[0], y_labels),
+        ),
     )
+    reach = end + _RIGHT_REACH * height if x_axis else math.inf
+    right = _right_column(numbers, (end, reach), calibration, None, height)
+    if right is None:
+        return axes
+    others = [word for word in every if word not in right[0]]
+    return replace(axes, right=_right_axes(drawing, right, others, axes, height))
+
+
+def _right_axes(
+    drawing: Drawing,
+    column: tuple[list[_Text], list[float], bool],
+    words: Sequence[_Text],
+    axes: Axes,
+    height: float,
+) -> Axes:
+    """Return the second y-axis of a plot on a page, on the right, as axes of its own.
+
+    Its tick labels, their values and whether it is logarithmic are
+    ``column``, as ``_right_column`` finds them, and its other texts are
+    among ``words``. It is read as the left y-axis is, but on the far side
+    of its labels: its line is the rightmost vertical line left of them that
+    runs along their span, as far as just short of the last x-axis tick, or
+    else lies just beyond them; its ticks lie at the tick marks that reach
+    to within ``_MARK_REACH`` label heights of the line, ``height`` being
+    the usual height of a label; its scale factor or offset is the one
+    ``_right_scale`` finds; and its title is the text right of its labels,
+    as ``_y_title`` reads it. It shares the x-axis of ``axes``, and its
+    colour is found as theirs is.
+    """
+    labels, values, log = column
+    lines = np.vstack(
+        [np.empty((0, 4)), *(path.segments for path in drawing.paths if path.stroke)]
+    )
+    # x and y swapped, and x turned about, so the axis runs along x, as the
+    # left y-axis does once swapped, with its labels above it.
+    mirrored = lines[:, [1, 0, 3, 2]] * np.array([1, -1, 1, -1])
+    # Its line lies beyond the last x-axis tick, so the left one is not it.
+    beyond = np.maximum(lines[:, 0], lines[:, 2]) >= axes.x_ticks[-1][0] - _AXIS_REACH
+    found = _axis_line(mirrored[beyond], [(t.y, -t.left) for t in labels])
+    if found is None:
+        edges = [-label.left for label in labels]
+        line = -_beyond(edges, -axes.x_ticks[-1][0], height)
+    else:
+        line = -found[0]
+    anchors = [
+        [t.y for t in labels],
+        [t.bottom for t in labels],
+        [t.top for t in labels],
+    ]
+    positions = _ticks(mirrored, -line, anchors, height)
+    scale, offset = _right_scale(words, labels, line)
+    words = [word for word in words if not _scaling(word)]
+    top = max(found[1], labels[-1].top) if found else labels[-1].top
+    span = (axes.calibration.origin[1], top)
+    title, factor = _factor(_y_title(words, labels, span, right=True))
+    ticks = tuple(
+        (float(position), (value * scale + offset) * factor)
+        for position, value in zip(positions, values, strict=True)
+    )
+    calibration = Calibration.from_ticks(
+        axes.x_ticks,
+        ticks,
+        (line, axes.calibration.origin[1]),
+        x_log=axes.calibration.x_log,
+        y_log=log,
+    )
+    return Axes(
+        calibration,
+        axes.x_ticks,
+        ticks,
+        axes.x_title,
+        title,
+        axes.x_offset,
+        offset * factor,
+        y_colour=_marking(
+            _text_colour(labels),
+            _text_colour(_beside(words, labels, span, right=True)),
+            _line_colour(drawing, line, labels),
+        ),
+    )
+
+
+def _text_colour(texts: Sequence[_Text]) -> Colour | None:
+    """Return the colour that most of some texts are drawn in, or None if none."""
+    colours = Counter(text.colour for text in texts if text.colour is not None)
+    return colours.most_common(1)[0][0] if colours else None
+
+
+def _line_colour(drawing: Drawing, x: float, labels: Sequence[_Text]) -> Colour | None:
+    """Return the colour of the y-axis line at ``x``, as drawn last, if any.
+
+    The line is a straight vertical piece of a stroked path that runs along
+    ``_LINE_COVER`` of the span of the axis's tick labels; of several drawn
+    over one another, as those of matplotlib's twin axes are, the one drawn
+    last shows.
+    """
+    first, last = labels[0].y, labels[-1].y
+    stroked = [path for path in drawing.paths if path.stroke is not None]
+    lines = np.vstack([np.empty((0, 4)), *(path.segments for path in stroked)])
+    owners = np.repeat(np.arange(len(stroked)), [len(p.segments) for p in stroked])
+    low = np.minimum(lines[:, 1], lines[:, 3])
+    high = np.maximum(lines[:, 1], lines[:, 3])
+    found = owners[
+        (np.abs(lines[:, 0] - x) <= _FLAT)
+        & (np.abs(lines[:, 2] - x) <= _FLAT)
+        & (
+            np.minimum(high, last) - np.maximum(low, first)
+            >= _LINE_COVER * (last - first)
+        )
+    ]
+    return stroked[found.max()].stroke if len(found) else None
 
 
 def find_pdf_colours(
@@ -826,7 +953,7 @@ def _char(textpage: Any, index: int) -> _Char:
     """Return a character of a page's text, as ``_Char`` describes it.
 
     The angle and font size are those of the character's matrix, which takes
-    in any scaling and turning of its text.
+    in any scaling and turning of its text, and the colour is its fill.
     """
     raw = _pdfium().raw
     matrix = raw.FS_MATRIX()
@@ -847,6 +974,9 @@ def _char(textpage: Any, index: int) -> _Char:
     elif abs(math.cos(math.radians(angle))) < _FLAT:  # upwards or downwards
         box = (ink[0], loose.bottom, ink[2], loose.top)
         advance = loose.top - loose.bottom
+    levels = [ctypes.c_uint() for _ in range(4)]
+    filled = raw.FPDFText_GetFillColor(textpage, index, *levels)
+    red, green, blue, _ = (level.value for level in levels)
     return _Char(
         chr(raw.FPDFText_GetUnicode(textpage, index)),
         box,
@@ -854,6 +984,7 @@ def _char(textpage: Any, index: int) -> _Char:
         raw.FPDFText_GetFontSize(textpage, index) * scale,
         angle,
         advance,
+        (red, green, blue) if filled else None,
     )
 
 
@@ -897,7 +1028,8 @@ def _joined(run: Sequence[_Char]) -> _Text:
     A space parts characters ``_SPACE`` font sizes apart or more, unless one
     is a space already, and small characters raised or lowered from the
     line, by ``_SMALL`` and ``_RISE``, are written as superscripts or
-    subscripts, where Unicode has them.
+    subscripts, where Unicode has them. Its colour is that of most of its
+    characters other than spaces.
     """
     base = _base(run)
     along, up = _directions(base.angle)
@@ -917,14 +1049,16 @@ def _joined(run: Sequence[_Char]) -> _Text:
         elif char.size <= _SMALL * base.size and rise <= -_RISE * base.size:
             text = text.translate(_SUBSCRIPTS)
         parts.append(text)
-    inked = [char.box for char in run if not char.text.isspace()] or [run[0].box]
+    inked = [char for char in run if not char.text.isspace()] or [run[0]]
+    colours = Counter(char.colour for char in inked)
     return _Text(
         _normal("".join(parts)),
-        min(box[0] for box in inked),
-        min(box[1] for box in inked),
-        max(box[2] for box in inked),
-        max(box[3] for box in inked),
+        min(char.box[0] for char in inked),
+        min(char.box[1] for char in inked),
+        max(char.box[2] for char in inked),
+        max(char.box[3] for char in inked),
         slant=base.angle,
+        colour=colours.most_common(1)[0][0],
     )
 
 
@@ -1180,28 +1314,52 @@ def _ticks(
 
 
 def _y_title(
-    words: Sequence[_Text], y_labels: Sequence[_Text], span: tuple[float, float]
+    words: Sequence[_Text],
+    y_labels: Sequence[_Text],
+    span: tuple[float, float],
+    *,
+    right: bool = False,
 ) -> str | None:
     """Return the lines of text nearest left of the y-axis tick labels.
 
     The title is centred within ``span``, along the axis. If the text nearest
     the labels is written upwards, the title is the lines written upwards,
-    read from the leftmost, as they are written; if not, it is the lines
-    written across, in line with the nearest.
+    read from the leftmost, as they are written, and if downwards, the lines
+    written downwards, read from the rightmost; if neither, it is the lines
+    written across, in line with the nearest. The title of a second y-axis,
+    on the right, as ``right`` says, is the text nearest right of its
+    labels, read likewise.
     """
-    left = min(label.left for label in y_labels)
-    beside = [word for word in words if word.x < left and span[0] <= word.y <= span[1]]
+    beside = _beside(words, y_labels, span, right=right)
     if not beside:
         return None
-    nearest = max(beside, key=lambda word: word.right)
+    if right:
+        nearest = min(beside, key=lambda word: word.left)
+    else:
+        nearest = max(beside, key=lambda word: word.right)
     if abs(nearest.slant - 90) < _TURNED:
         upwards = [word for word in beside if abs(word.slant - 90) < _TURNED]
         # Transposed, the lines of a title written upwards run from the last up.
         return _title(_lines(map(_transposed, upwards))[::-1])
+    if abs(nearest.slant + 90) < _TURNED:
+        downwards = [word for word in beside if abs(word.slant + 90) < _TURNED]
+        # Turned back upright, the lines of a title written downwards run down.
+        return _title(_lines(map(_turned_back, downwards)))
     column = [
         word for word in beside if abs(word.x - nearest.x) < nearest.right - nearest.x
     ]
     return _title(_lines(column))
+
+
+def _turned_back(text: _Text) -> _Text:
+    """Return a text written downwards as though turned a quarter turn back.
+
+    Turned so, it runs across from left to right, and the lines of a title
+    written downwards, which run from right to left, run downwards.
+    """
+    return replace(
+        text, left=-text.top, bottom=text.left, right=-text.bottom, top=text.right
+    )
 
 
 def _colour_series(drawing: Drawing, origin: Point) -> list[_Series]:

@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Plots with a second y-axis on the right, as matplotlib's `twinx` and
+  spreadsheets' secondary axes draw them, are read with both y-axes instead
+  of being refused. Each curve is written in the units of its own axis, those
+  on the right in a column after the y column named after the right axis's
+  title, or `y2`. A curve's axis is taken from `--y2`, which picks the curves
+  on the right as `-c` or `-m` does, or else from the colours of the axes'
+  tick labels, titles or lines, or else from its name in the legend; without
+  any of these, plottracer stops and names the curves to give `--y2` for.
+  `-p2` and `-l2` calibrate the right axis by hand, with `--log-y2` for a
+  logarithmic one. `Axes` has the second axis as `right` and the colour
+  that marks each y-axis as `y_colour`, and `--metadata` records them.
+  A colour bar's labels, further out than an axis's, are no longer taken for
+  a second y-axis.
 - Read EPS, PostScript and Illustrator plots from the CLI or with
   `load_postscript`. PDF-compatible AI uses the PDF reader directly.
   PostScript inputs use Ghostscript to preserve vector paths for extraction.
@@ -34,8 +47,7 @@
   images are, and each panel is read with its own axes, taking shared axes
   from the panels beside it, into its own CSV. Stacked panels were read with
   one panel's calibration, without a warning, and side-by-side panels were
-  refused for a second y-axis. That refusal now says to use `--box` for a
-  drawing, rather than to crop an image.
+  refused for a second y-axis.
 - In an image, a colour drawn with markers alone, as in a scatter plot,
   gives a point at the middle of each marker without options, and with `-n`
   and `-c`, found as `-m` at the first marker that stands clear of other ink

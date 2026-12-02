@@ -10,7 +10,7 @@ import os
 import re
 import sys
 import warnings
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TextIO
@@ -21,7 +21,7 @@ import numpy.typing as npt
 
 from . import __version__, annotations, class_view, interactive, legends, metadata
 from .axes import SMALL_IMAGE, Axes, _Text
-from .calibration import MIN_POINTS, Calibration, Point
+from .calibration import MIN_POINTS, Calibration, Point, _fit_axis
 from .classification import classify, legend_objects, reference_objects
 from .digitize import (
     STYLES,
@@ -83,6 +83,9 @@ _SNIFF = 4096  # a file that is not named as one is an SVG file by this many byt
 _FIGURES = 6  # significant figures written in the CSV
 _MOST_FIGURES = 15  # at most, for an axis with an offset; a double holds about 16
 _CAP = 3  # an error bar's cap runs this many pixels each side of it in the preview
+_AXIS_INK = 64  # a curve this far from the colour of a y-axis or less is drawn like it
+_XY = ("x", "y")  # the columns of every curve's rows, before any bounds
+_WORD = re.compile(r"\w+")
 
 SERIES_COLOURS: list[Colour] = [  # matplotlib's, to draw series of markers in
     (31, 119, 180),
@@ -131,6 +134,10 @@ class _Plot:
             in the preview.
         columns: The names of the x and y columns: the axis titles, or x and
             y.
+        axes: The axes read, or None if calibrated by reference points.
+        texts: The text read in the plot, or None if none was read.
+        right: The map from pixels of ``image`` to data for curves plotted
+            against a second y-axis, on the right, or None if there is none.
     """
 
     name: str | None
@@ -141,19 +148,26 @@ class _Plot:
     columns: tuple[str, str]
     axes: Axes | None = None
     texts: tuple[_Text, ...] | None = None
+    right: Calibration | None = None
 
 
 @dataclass(frozen=True, slots=True, eq=False)
 class _Table:
-    """The data rows and labels from one plot, ready to write as CSV."""
+    """The data rows and labels from one plot, ready to write as CSV.
+
+    ``columns`` names the x and y columns, and a third for the curves
+    plotted against a second y-axis, on the right, if any are, as ``sides``
+    says of each curve; ``figures`` gives the significant figures of each.
+    """
 
     source: str | None
     panel: str | None
-    columns: tuple[str, str]
+    columns: tuple[str, ...]
     curves: Sequence[npt.NDArray[np.float64]]
     ranges: TraceRanges | None = None
     names: tuple[str | None, ...] = ()
-    figures: tuple[int, int] = (_FIGURES, _FIGURES)
+    figures: tuple[int, ...] = (_FIGURES, _FIGURES)
+    sides: tuple[bool, ...] = ()
 
 
 @dataclass
@@ -190,6 +204,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error(
             "--log needs -p; plottracer finds logarithmic axes itself when reading them"
         )
+    if arguments.points2 and not arguments.points:
+        parser.error("give the reference points of the left y-axis with -p, too")
+    if arguments.locations2 and not arguments.points2:
+        parser.error("give the reference points of the -l2 locations with -p2")
+    if len(arguments.points2) == 1:
+        parser.error("give at least 2 reference points with -p2")
+    if arguments.log_y2 and not arguments.points2:
+        parser.error("--log-y2 needs -p2")
     sources = arguments.images
     if len(sources) == 1 and (
         error := _input_error(_input_kind(Path(sources[0])), arguments)
@@ -271,6 +293,7 @@ def _run(options: argparse.Namespace, inputs: set[Path]) -> int:
         arguments.measured = {}
         arguments.legend = []
         arguments.legend_names = ()
+        arguments.keys = [f"{x:g},{y:g}" for x, y in options.markers]
         arguments.saved_annotations = None
         arguments.saved_legend = None
         arguments.calibration_source = "points" if options.locations else "clicked"
@@ -293,6 +316,7 @@ def _run(options: argparse.Namespace, inputs: set[Path]) -> int:
             if arguments.record:
                 arguments.record.error = str(error)
                 arguments.record.locations = list(arguments.locations)
+                arguments.record.locations2 = list(arguments.locations2)
             if not batch and not options.metadata:
                 raise
             prefix = f"{source}: " if batch else ""
@@ -341,6 +365,8 @@ def _start_record(arguments: argparse.Namespace, source: str) -> metadata.InputR
         box=arguments.box,
         points=arguments.points,
         locations=list(arguments.locations),
+        points2=arguments.points2,
+        locations2=list(arguments.locations2),
         markers=arguments.markers,
     )
 
@@ -348,6 +374,7 @@ def _start_record(arguments: argparse.Namespace, source: str) -> metadata.InputR
 def _finish_record(record: metadata.InputRecord, arguments: argparse.Namespace) -> None:
     """Keep the options needed to repeat a single plot."""
     record.locations = list(arguments.locations)
+    record.locations2 = list(arguments.locations2)
     if (
         record.plot_count == 1
         and len(record.plots) == 1
@@ -366,6 +393,8 @@ def _finish_record(record: metadata.InputRecord, arguments: argparse.Namespace) 
             extra.append("--error-bars")
         if arguments.trace_range:
             extra.append("--trace-range")
+        if arguments.log_y2:
+            extra.append("--log-y2")
         record.reproduce = metadata.reproduce(record, arguments.metadata, extra)
 
 
@@ -451,6 +480,45 @@ def _build_parser() -> argparse.ArgumentParser:
         default="",
         help="the axes of the -p reference points that are logarithmic (default: "
         "neither)",
+    )
+    parser.add_argument(
+        "-p2",
+        "--point2",
+        dest="points2",
+        action="append",
+        default=[],
+        type=_point,
+        metavar="X,Y",
+        help="data coordinates of a reference point on the scale of a second "
+        "y-axis, on the right, such as one of its labelled ticks, with -p for the "
+        "left; repeat for at least 2 points",
+    )
+    parser.add_argument(
+        "-l2",
+        "--location2",
+        dest="locations2",
+        action="append",
+        default=[],
+        type=_point,
+        metavar="X,Y",
+        help="position of each -p2 reference point, in the same order, as -l "
+        "gives those of -p (default: click on them)",
+    )
+    parser.add_argument(
+        "--log-y2",
+        action="store_true",
+        help="the second y-axis of the -p2 reference points is logarithmic",
+    )
+    parser.add_argument(
+        "--y2",
+        dest="y2",
+        action="append",
+        default=[],
+        type=_side,
+        metavar="RRGGBB[:STYLE]|X,Y",
+        help="a curve plotted against a second y-axis, on the right, picked as -c "
+        "picks it, or as -m does by its legend key's position; repeat for each "
+        "(default: tell from the colours of the axes and the legend)",
     )
     curves = parser.add_mutually_exclusive_group()
     curves.add_argument(
@@ -605,7 +673,9 @@ def _digitize(arguments: argparse.Namespace) -> list[_Table]:
         if max(given.shape[:2]) <= SMALL_IMAGE:
             _print_resolution(plot)
         try:
-            traced, traced_colours, marked, bars, ranges = _trace(plot, arguments)
+            traced, traced_colours, marked, bars, ranges, sides = _trace(
+                plot, arguments
+            )
         except ValueError as error:
             if len(plots) == 1:
                 raise
@@ -614,22 +684,25 @@ def _digitize(arguments: argparse.Namespace) -> list[_Table]:
             _notice(f"{message}: {error}", arguments.record)
             continue
         aligned = bool(arguments.markers)  # error bars through the markers traced
+        calibrations = _calibrations(plot.calibration, plot.right, sides)
+        columns, figures = _widened(plot.columns, plot.axes, sides)
         tables.append(
             _Table(
                 arguments.source,
                 plot.name,
-                plot.columns,
-                _data(plot.calibration, traced, bars, aligned=aligned),
+                columns,
+                _data(calibrations, traced, bars, aligned=aligned),
                 ranges,
                 arguments.legend_names,
-                _figures(plot.axes),
+                figures,
+                sides,
             )
         )
         if arguments.record:
             _record_plot(
                 arguments,
                 tables[-1],
-                (plot.calibration, plot.pixels, plot.axes),
+                (plot.calibration, plot.pixels, plot.axes, plot.right),
                 plot.offset,
             )
         x, y = plot.offset
@@ -846,6 +919,7 @@ def _plots(arguments: argparse.Namespace) -> tuple[Image, Levelling, list[_Plot]
     given = load_image(arguments.image)
     _check_locations(arguments.markers, given, "-m position")
     _check_locations(arguments.locations, given, "-l location")
+    _check_locations(arguments.locations2, given, "-l2 location")
     if max(arguments.series or 1, len(arguments.colours)) > 1 and _greyscale(given):
         message = (
             "the image is greyscale, so curves of different colours may share a grey"
@@ -854,6 +928,8 @@ def _plots(arguments: argparse.Namespace) -> tuple[Image, Levelling, list[_Plot]
     locations = arguments.locations
     if arguments.points and not locations:
         locations.extend(_click_locations(given, arguments.points))
+    if arguments.points2 and not arguments.locations2:
+        arguments.locations2.extend(_click_locations(given, arguments.points2, "-l2"))
     image, levelling = _level(painted(given, arguments.mask), arguments.level)
     if arguments.record:
         arguments.record.level_degrees = levelling.angle
@@ -870,11 +946,9 @@ def _plots(arguments: argparse.Namespace) -> tuple[Image, Levelling, list[_Plot]
         if arguments.record:
             arguments.record.region = region
         calibration, pixels, names = _read_axes(axes, None)
-        return (
-            given,
-            levelling,
-            [_Plot(None, image, offset, calibration, pixels, names, axes)],
-        )
+        right = axes.right.calibration if axes.right else None
+        plot = _Plot(None, image, offset, calibration, pixels, names, axes, right=right)
+        return given, levelling, [plot]
     if not arguments.points:
         plots = _read_panels(image, arguments.record, insets=not arguments.markers)
         if arguments.record and len(plots) == 1:
@@ -890,11 +964,18 @@ def _plots(arguments: argparse.Namespace) -> tuple[Image, Levelling, list[_Plot]
         x_log="x" in arguments.log,
         y_log="y" in arguments.log,
     )
-    return (
-        given,
-        levelling,
-        [_Plot(None, image, (0, 0), calibration, pixels, ("x", "y"))],
+    arguments.places2 = _as_points(levelling.points(arguments.locations2))
+    right = _right_calibration(calibration, arguments)
+    plot = _Plot(
+        None,
+        image,
+        (0, 0),
+        calibration,
+        pixels + arguments.places2,
+        ("x", "y"),
+        right=right,
     )
+    return given, levelling, [plot]
 
 
 def _trace(
@@ -905,14 +986,17 @@ def _trace(
     list[Ring],
     list[ErrorBars] | None,
     TraceRanges | None,
+    tuple[bool, ...],
 ]:
     """Trace the curves of a plot, by colour or by markers.
 
     Returns:
         The pixel positions of the points of each curve, its colour in the
         preview, and the rings to draw in the preview around the reference
-        points or ticks, and the markers and legend keys; and with
-        --error-bars, the error bars of each curve's markers.
+        points or ticks, and the markers and legend keys; with
+        --error-bars, the error bars of each curve's markers; with
+        --trace-range, the edges of each curve's strokes; and whether each
+        curve is plotted against a second y-axis, as ``_sides`` finds.
     """
     origin = plot.calibration.origin
     traced = painted(plot.image, legends.excluding(arguments.legend, plot.offset))
@@ -952,6 +1036,7 @@ def _trace(
             arguments.record,
             key_image=arguments.figure_image,
         )
+        options = arguments.keys
         colours = _series_colours(len(curves))
         rings += _marker_rings(
             [(x - plot.offset[0], y - plot.offset[1]) for x, y in arguments.markers],
@@ -967,11 +1052,13 @@ def _trace(
             )
         inks = [selector.colour for selector in selectors]
         styles = [selector.style for selector in selectors]
+        options = [_written(selector) for selector in selectors]
         colours = _distinct(inks)
     else:
         with _warnings_printed(_prefix(plot.name), arguments.record):
             every = find_series(traced, origin)
         found = _found(every, arguments, plot.name, lambda: _left_out(traced, origin))
+        options = _options(found, every)
         curves = [series.points for series in found]
         inks = [series.colour for series in found]
         styles = [series.style for series in found]
@@ -993,23 +1080,39 @@ def _trace(
             series.points if style == "markers" and len(series.points) else curve
             for curve, series, style in zip(curves, bars, styles, strict=True)
         ]
+    arguments.legend_names = _series_names(arguments, inks)
+    with _warnings_printed(_prefix(plot.name), arguments.record):
+        sides = _sides(
+            plot.axes,
+            plot.right,
+            itertools.zip_longest(options, inks, arguments.legend_names),
+            arguments.y2,
+        )
     ranges = (
-        _trace_ranges(plot.calibration, traced, curves, inks, styles)
+        _trace_ranges(
+            _calibrations(plot.calibration, plot.right, sides),
+            traced,
+            curves,
+            inks,
+            styles,
+        )
         if arguments.trace_range
         else None
     )
-    arguments.legend_names = _series_names(arguments, inks)
-    return curves, colours, rings, bars, ranges
+    return curves, colours, rings, bars, ranges, sides
 
 
 def _trace_ranges(
-    calibration: Calibration,
+    calibrations: Sequence[Calibration],
     image: Image,
     curves: Sequence[npt.NDArray[np.float64]],
     inks: Sequence[Colour],
     styles: Sequence[Style | None],
 ) -> TraceRanges:
-    """Index measured pixel edges by point, leaving inserted error-bar rows empty."""
+    """Index measured pixel edges by point, leaving inserted error-bar rows empty.
+
+    Each curve's edges are in the units of its own y-axis, by its calibration.
+    """
     result: TraceRanges = [{} for _ in curves]
     lines = [i for i, style in enumerate(styles) if style != "markers"]
     if lines:
@@ -1017,9 +1120,10 @@ def _trace_ranges(
             image,
             [inks[i] for i in lines],
             [curves[i] for i in lines],
-            calibration.origin,
+            calibrations[0].origin,
         )
         for i, spans in zip(lines, measured, strict=True):
+            calibration = calibrations[i]
             lo = calibration.to_data(np.column_stack((curves[i][:, 0], spans[:, 0])))[
                 :, 1
             ]
@@ -1033,6 +1137,166 @@ def _trace_ranges(
                 )
             }
     return result
+
+
+def _sides(
+    axes: Axes | None,
+    right: Calibration | None,
+    picks: Iterable[tuple[str, Colour | None, str | None]],
+    wanted: Sequence[str],
+) -> tuple[bool, ...]:
+    """Return whether each curve of a plot is plotted against its second y-axis.
+
+    Each curve is given as the option that picks it, as ``_side`` writes a
+    --y2 option: its -c option, or the position of its -m key, as given;
+    its colour, if known; and its name in the legend, if any. If a --y2
+    option, of ``wanted``, picks a curve of the plot, the curves picked are
+    plotted against the second y-axis, on the right, and the others against
+    the left. Otherwise each curve is placed by its colour among the colours
+    that mark the axes read, as ``_by_colour`` places it, or else by its name
+    among the axes' titles, as ``_by_name`` places it. A plot without a
+    second y-axis, as ``right`` is None, plots every curve against the left,
+    with a warning if a --y2 option picks one, as it may be meant for a curve
+    of another panel or input.
+
+    Raises:
+        ValueError: If nothing shows which y-axis a curve of a plot with a
+            second y-axis is plotted against.
+    """
+    curves = list(picks)
+    picked = tuple(option in wanted for option, _, _ in curves)
+    if right is None:
+        if any(picked):
+            chosen = next(option for option, _, _ in curves if option in wanted)
+            msg = (
+                f"--y2 {chosen} picks a curve of a plot without a second y-axis, "
+                "so it is read against the y-axis it has"
+            )
+            warnings.warn(msg, stacklevel=2)
+        return (False,) * len(curves)
+    if any(picked):
+        return picked
+    marked = axes.right if axes else None
+    colours = (axes.y_colour, marked.y_colour) if axes and marked else (None, None)
+    titles = (axes.y_title, marked.y_title) if axes and marked else (None, None)
+    sides = [
+        _by_name(name, titles)
+        if ink is None or (side := _by_colour(ink, colours)) is None
+        else side
+        for _, ink, name in curves
+    ]
+    unplaced = [
+        option
+        for (option, _, _), side in zip(curves, sides, strict=True)
+        if side is None
+    ]
+    if unplaced:
+        msg = (
+            "the plot has a second y-axis, on the right, but nothing shows which "
+            "curves are plotted against it; give --y2 for each that is, of "
+            + " and ".join(unplaced)
+        )
+        raise ValueError(msg)
+    return tuple(side is True for side in sides)
+
+
+def _by_colour(
+    ink: Colour, colours: tuple[Colour | None, Colour | None]
+) -> bool | None:
+    """Return whether a curve is plotted against the right y-axis, by its colour.
+
+    ``colours`` are those that mark the left and right y-axes, as
+    ``Axes.y_colour`` gives them. A curve is plotted against the y-axis
+    whose colour lies within ``_AXIS_INK`` of its own, the nearer if both
+    do; or, if one y-axis alone has a colour, against the other if its own
+    is not near it, as that colour marks the curves of its own axis. Returns
+    None if its colour does not show which, as when neither axis has one.
+    """
+    left, right = (
+        math.inf if colour is None else math.dist(ink, colour) for colour in colours
+    )
+    if min(left, right) <= _AXIS_INK:
+        return None if left == right else right < left
+    if (colours[0] is None) != (colours[1] is None):
+        return colours[0] is not None
+    return None
+
+
+def _by_name(name: str | None, titles: tuple[str | None, str | None]) -> bool | None:
+    """Return whether a curve is plotted against the right y-axis, by its name.
+
+    ``name`` is the curve's name in the legend, and ``titles`` those of the
+    left and right y-axes. A name shows the y-axis whose title names its
+    quantity: whose words before any bracket or slash, as in Voltage (V) or
+    Energy / J, are all words of the name, or which holds all the words of
+    the name. Returns None if it shows both or neither, or there is no name.
+    """
+    if name is None:
+        return None
+    words = set(_WORD.findall(name.lower()))
+    shown = []
+    for title in titles:
+        quantity = set(_WORD.findall(re.split(r"[(\[/]", title or "")[0].lower()))
+        whole = set(_WORD.findall((title or "").lower()))
+        shown.append(
+            bool((quantity and quantity <= words) or (words and words <= whole))
+        )
+    return None if shown[0] == shown[1] else shown[1]
+
+
+def _calibrations(
+    left: Calibration, right: Calibration | None, sides: Sequence[bool]
+) -> list[Calibration]:
+    """Return the calibration of each curve, that of the y-axis it is plotted on."""
+    return [right if side and right is not None else left for side in sides]
+
+
+def _widened(
+    columns: tuple[str, str], axes: Axes | None, sides: Sequence[bool]
+) -> tuple[tuple[str, ...], tuple[int, ...]]:
+    """Return the names of a table's columns, and the figures to write each with.
+
+    If any curve is plotted against a second y-axis, as ``sides`` says, a
+    third column holds those curves' values, named after that axis's title,
+    or y2, and ``(right)`` after it if the y column has that name too.
+    """
+    figures = _figures(axes)
+    if not any(sides):
+        return columns, figures
+    right = axes.right if axes else None
+    name = (right.y_title if right else None) or "y2"
+    if name == columns[1]:
+        name = f"{name} (right)"
+    return (*columns, name), (*figures, _figures(right)[1])
+
+
+def _right_calibration(
+    left: Calibration, arguments: argparse.Namespace
+) -> Calibration | None:
+    """Return the map to data of a second y-axis from its -p2 reference points.
+
+    Its x-axis is that of ``left``, and its y-axis is fitted to the y values
+    of the -p2 points at their positions, ``arguments.places2``, and is
+    logarithmic with --log-y2. Returns None without -p2 points.
+
+    Raises:
+        ValueError: If the -p2 points are not as many as their positions, or
+            do not span the axis.
+    """
+    points, places = arguments.points2, arguments.places2
+    if not points:
+        return None
+    if len(points) != len(places):
+        msg = f"got {len(points)} -p2 points but {len(places)} -l2 locations"
+        raise ValueError(msg)
+    scale, offset = _fit_axis(
+        np.array(places)[:, 1],
+        np.array(points)[:, 1],
+        "right y",
+        "-p2 points",
+        log=arguments.log_y2,
+    )
+    return replace(left, y_scale=scale, y_offset=offset, y_log=arguments.log_y2)
 
 
 def _bars_by_colour(
@@ -1228,29 +1492,12 @@ def _vector_table(
     The panel's axes are read, unless ``arguments.panel_axes`` holds them,
     as it does those of the panels of a figure, which are read together.
     """
-    axes = None
     _check_positions(arguments.markers, whole.box, "-m position")
     if arguments.remove_grid:
         drawing = remove_pdf_grid(drawing)
-    if arguments.points:
-        _check_positions(arguments.locations, drawing.box, "-l location")
-        positions = arguments.locations
-        if not positions:
-            positions.extend(_click_positions(drawing, arguments.points))
-        calibration = Calibration.from_points(
-            arguments.points,
-            positions,
-            x_log="x" in arguments.log,
-            y_log="y" in arguments.log,
-        )
-        names = ("x", "y")
-    else:
-        axes = (
-            metadata.recorded_axes(arguments.axes_from, arguments.image)[0]
-            if arguments.axes_from
-            else arguments.panel_axes or read_pdf_axes(drawing)
-        )
-        calibration, positions, names = _read_axes(axes, panel)
+    axes, calibration, right, positions, columns = _vector_axes(
+        drawing, arguments, panel
+    )
     if arguments.classes:
         preview.objects.extend(
             _vector_classes(drawing, whole, calibration, arguments.legend)
@@ -1267,6 +1514,7 @@ def _vector_table(
         )
         colours = _series_colours(len(curves))
         inks: list[Colour] = []
+        options = arguments.keys
     elif selectors:
         origin = calibration.origin
         curves = _chosen(
@@ -1275,12 +1523,19 @@ def _vector_table(
             lambda colours: trace_pdf_series(drawing, colours, origin),
         )
         inks = [selector.colour for selector in selectors]
+        options = [_written(selector) for selector in selectors]
         colours = _distinct(inks)
     else:
-        found = _found(find_pdf_series(drawing, calibration.origin), arguments, panel)
+        every = find_pdf_series(drawing, calibration.origin)
+        found = _found(every, arguments, panel)
         curves = [series.points for series in found]
         inks = [series.colour for series in found]
+        options = _options(found, every)
         colours = _distinct(inks)
+    names = _series_names(arguments, inks)
+    picks = itertools.zip_longest(options, inks, names)
+    with _warnings_printed(_prefix(panel), arguments.record):
+        sides = _sides(axes, right, picks, arguments.y2)
     bars = find_pdf_error_bars(drawing, curves) if arguments.error_bars else None
 
     if arguments.preview:
@@ -1299,28 +1554,79 @@ def _vector_table(
         preview.curves.extend(pixels)
         preview.colours.extend(colours)
         preview.rings.extend(rings)
+    header, figures = _widened(columns, axes, sides)
     table = _Table(
         arguments.source,
         panel,
-        names,
-        _data(calibration, curves, bars, aligned=True),
+        header,
+        _data(_calibrations(calibration, right, sides), curves, bars, aligned=True),
         [{} for _ in curves] if arguments.trace_range else None,
-        _series_names(arguments, inks),
-        _figures(axes),
+        names,
+        figures,
+        sides,
     )
     if arguments.record:
-        _record_plot(arguments, table, (calibration, positions, axes))
+        _record_plot(arguments, table, (calibration, positions, axes, right))
     return table
+
+
+def _vector_axes(
+    drawing: Drawing, arguments: argparse.Namespace, panel: str | None
+) -> tuple[Axes | None, Calibration, Calibration | None, list[Point], tuple[str, str]]:
+    """Return the axes of a vector panel, from the -p points or as read.
+
+    The -l and -l2 positions are clicked on if not given. The axes are read
+    unless ``arguments.panel_axes`` holds them, as it does those of the
+    panels of a figure, which are read together.
+
+    Returns:
+        The axes read, or None if calibrated by reference points; the
+        calibration of the y-axis on the left, and of a second y-axis on the
+        right, or None if there is none; the positions of the reference
+        points or ticks, to ring in the preview; and the names of the x and
+        y columns.
+    """
+    if arguments.points:
+        _check_positions(arguments.locations, drawing.box, "-l location")
+        _check_positions(arguments.locations2, drawing.box, "-l2 location")
+        positions = arguments.locations
+        if not positions:
+            positions.extend(_click_positions(drawing, arguments.points))
+        if arguments.points2 and not arguments.locations2:
+            clicked = _click_positions(drawing, arguments.points2, "-l2")
+            arguments.locations2.extend(clicked)
+        calibration = Calibration.from_points(
+            arguments.points,
+            positions,
+            x_log="x" in arguments.log,
+            y_log="y" in arguments.log,
+        )
+        arguments.places2 = arguments.locations2
+        right = _right_calibration(calibration, arguments)
+        return None, calibration, right, [*positions, *arguments.places2], ("x", "y")
+    axes = (
+        metadata.recorded_axes(arguments.axes_from, arguments.image)[0]
+        if arguments.axes_from
+        else arguments.panel_axes or read_pdf_axes(drawing)
+    )
+    calibration, positions, columns = _read_axes(axes, panel)
+    right = axes.right.calibration if axes.right else None
+    return axes, calibration, right, positions, columns
 
 
 def _record_plot(
     arguments: argparse.Namespace,
     table: _Table,
-    measurements: tuple[Calibration, Sequence[Point], Axes | None],
+    measurements: tuple[Calibration, Sequence[Point], Axes | None, Calibration | None],
     offset: Point = (0, 0),
 ) -> None:
-    """Record the measurements and CSV row counts for a successful plot."""
-    calibration, pixels, axes = measurements
+    """Record the measurements and CSV row counts for a successful plot.
+
+    The measurements are the calibration, the positions of the reference
+    points or ticks, the axes read, if any, and the calibration of a second
+    y-axis, if any, whose -p2 points are recorded with it.
+    """
+    calibration, pixels, axes, right = measurements
     measured: Sequence[Series]
     selectors: Sequence[_Selector]
     measured, selectors = arguments.measured.get(
@@ -1341,12 +1647,20 @@ def _record_plot(
                 found.width if found else None,
                 _written(selected) if selected else None,
                 len(curve),
+                bool(table.sides) and table.sides[i],
             )
         )
     source = "ticks" if axes else arguments.calibration_source
+    points = arguments.points
     fit = metadata.calibration_record(
-        calibration, axes, pixels, arguments.points, source
+        calibration, axes, pixels[: len(points)], points, source
     )
+    if axes is None and right is not None:
+        ticks = [
+            (place[1], point[1])
+            for place, point in zip(arguments.places2, arguments.points2, strict=True)
+        ]
+        fit["y2"] = metadata.y2_record(Axes(right, (), tuple(ticks), None, None))
     arguments.record.plots.append(
         metadata.PlotRecord(table.panel, calibration.origin, fit, series, offset)
     )
@@ -1387,10 +1701,13 @@ def _check_positions(positions: Sequence[Point], box: Box, name: str) -> None:
             raise ValueError(msg)
 
 
-def _click_positions(drawing: Drawing, points: Sequence[Point]) -> list[Point]:
+def _click_positions(
+    drawing: Drawing, points: Sequence[Point], option: str = "-l"
+) -> list[Point]:
     """Ask the user to click on each point on a PDF's page, and print the -l options.
 
-    The page is shown ``PREVIEW_SCALE`` pixels to the point.
+    The page is shown ``PREVIEW_SCALE`` pixels to the point. The options are
+    -l2 options instead, as ``option`` says, for the -p2 points.
     """
     pixels = interactive.pick_points(
         _render(drawing), [f"{x:g},{y:g}" for x, y in points]
@@ -1399,7 +1716,7 @@ def _click_positions(drawing: Drawing, points: Sequence[Point]) -> list[Point]:
     positions = [
         (left + x / PREVIEW_SCALE, bottom + y / PREVIEW_SCALE) for x, y in pixels
     ]
-    options = " ".join(f"-l {x:g},{y:g}" for x, y in positions)
+    options = " ".join(f"{option} {x:g},{y:g}" for x, y in positions)
     print(f"plottracer: locations: {options}", file=sys.stderr)
     return positions
 
@@ -1413,10 +1730,16 @@ def _check_locations(locations: Sequence[Point], image: Image, name: str) -> Non
             raise ValueError(msg)
 
 
-def _click_locations(image: Image, points: Sequence[Point]) -> list[Point]:
-    """Ask the user to click on each point, and print the -l options to reuse."""
+def _click_locations(
+    image: Image, points: Sequence[Point], option: str = "-l"
+) -> list[Point]:
+    """Ask the user to click on each point, and print the -l options to reuse.
+
+    The options are -l2 options instead, as ``option`` says, for the -p2
+    points.
+    """
     pixels = interactive.pick_points(image, [f"{x:g},{y:g}" for x, y in points])
-    options = " ".join(f"-l {x:g},{y:g}" for x, y in pixels)
+    options = " ".join(f"{option} {x:g},{y:g}" for x, y in pixels)
     print(f"plottracer: locations: {options}", file=sys.stderr)
     return pixels
 
@@ -1441,6 +1764,7 @@ def _read_panels(
     plots = []
     for panel, name in zip(panels, _names(panels), strict=True):
         calibration, pixels, columns = _read_axes(panel.axes, name)
+        right = panel.axes.right
         plots.append(
             _Plot(
                 name,
@@ -1451,6 +1775,7 @@ def _read_panels(
                 columns,
                 panel.axes,
                 panel.texts,
+                None if right is None else right.calibration,
             )
         )
     return plots
@@ -1482,14 +1807,20 @@ def _read_axes(
 ) -> tuple[Calibration, list[Point], tuple[str, str]]:
     """Print the axes that were read, of the panel so named, so they can be checked.
 
+    A second y-axis, on the right, is printed too, as the right y-axis.
+
     Returns:
         The calibration, the position of each tick on its axis line, and the
         names of the x and y columns: the axis titles, or x and y.
     """
-    for axis, title, ticks, log, offset in (
+    sides = [
         ("x", axes.x_title, axes.x_ticks, axes.calibration.x_log, axes.x_offset),
         ("y", axes.y_title, axes.y_ticks, axes.calibration.y_log, axes.y_offset),
-    ):
+    ]
+    if right := axes.right:
+        log = right.calibration.y_log
+        sides.append(("right y", right.y_title, right.y_ticks, log, right.y_offset))
+    for axis, title, ticks, log, offset in sides:
         values = ", ".join(f"{_less(value, offset):g}" for _, value in ticks)
         scale = "logarithmic " if log else ""
         titled = f' "{title}"' if title else ""
@@ -1501,6 +1832,8 @@ def _read_axes(
     x_origin, y_origin = axes.calibration.origin
     positions = [(x, y_origin) for x, _ in axes.x_ticks]
     positions += [(x_origin, y) for y, _ in axes.y_ticks]
+    if right:
+        positions += [(right.calibration.origin[0], y) for y, _ in right.y_ticks]
     return axes.calibration, positions, (axes.x_title or "x", axes.y_title or "y")
 
 
@@ -1769,13 +2102,16 @@ def _marker_rings(
 
 
 def _data(
-    calibration: Calibration,
+    calibrations: Sequence[Calibration],
     curves: Sequence[npt.NDArray[np.float64]],
     bars: Sequence[ErrorBars] | None,
     *,
     aligned: bool,
 ) -> list[npt.NDArray[np.float64]]:
     """Return the data of each curve, with the bounds of its error bars, if read.
+
+    Each curve's points and bounds are mapped to data by its own calibration,
+    that of the y-axis it is plotted against.
 
     Without error bars, a row of a curve's data holds a point's x and y.
     With them, it also holds the bounds that ``BOUNDS`` names, lower first
@@ -1785,12 +2121,15 @@ def _data(
     sorted by x, in place of a row of the curve at its point, and the
     curve's other rows have no bounds.
     """
-    data = [calibration.to_data(curve) for curve in curves]
+    data = [
+        calibration.to_data(curve)
+        for calibration, curve in zip(calibrations, curves, strict=True)
+    ]
     if bars is None:
         return data
-    flipped = np.array([calibration.x_scale < 0, calibration.y_scale < 0])
     bounded = []
-    for series in bars:
+    for calibration, series in zip(calibrations, bars, strict=True):
+        flipped = np.array([calibration.x_scale < 0, calibration.y_scale < 0])
         low, high = calibration.to_data(series.low), calibration.to_data(series.high)
         low, high = np.where(flipped, high, low), np.where(flipped, low, high)
         points = calibration.to_data(series.points)
@@ -1869,14 +2208,21 @@ def _write(output: Path | None, tables: Sequence[_Table], protected: set[Path]) 
 
 
 def _write_csv(file: Path | TextIO, tables: Sequence[_Table], *, panels: bool) -> None:
-    """Write a common header and the rows of each source, panel and series."""
+    """Write a common header and the rows of each source, panel and series.
+
+    If any curve is plotted against a second y-axis, a column after the y
+    column holds the values of such curves, and each row leaves empty the
+    one of the two that its curve is not plotted against.
+    """
     columns = {table.columns for table in tables}
-    names = columns.pop() if len(columns) == 1 else ("x", "y")
+    wide = any(len(table.columns) > len(_XY) for table in tables)
+    names = columns.pop() if len(columns) == 1 else (*_XY, "y2")[: len(_XY) + wide]
     sources = tables[0].source is not None
     series = any(len(table.curves) > 1 or any(table.names) for table in tables)
     every = [curve for table in tables for curve in table.curves]
-    width = max((curve.shape[1] for curve in every), default=len(names))
-    across = len(names) + BOUNDS.index("x_low")  # where bounds across start
+    # A curve's rows hold x and y, then the bounds of its error bars, if any.
+    width = max((curve.shape[1] for curve in every), default=len(_XY))
+    across = len(_XY) + BOUNDS.index("x_low")  # where bounds across start
     if all(np.isnan(curve[:, across:]).all() for curve in every):
         width = min(width, across)
     text = io.StringIO()
@@ -1887,14 +2233,16 @@ def _write_csv(file: Path | TextIO, tables: Sequence[_Table], *, panels: bool) -
             *(["panel"] * panels),
             *(["series"] * series),
             *names,
-            *BOUNDS[: width - len(names)],
+            *BOUNDS[: width - len(_XY)],
             *(("trace_low", "trace_high") if tables[0].ranges is not None else ()),
         ]
     )
     for table in tables:
-        across, along = table.figures
-        figures = (across, along, along, along, across, across)  # as in BOUNDS
+        across, *alongs = table.figures
         for number, curve in enumerate(table.curves, start=1):
+            right = bool(table.sides) and table.sides[number - 1]
+            along = alongs[right]
+            figures = (across, along, along, along, across, across)  # as in BOUNDS
             start = [
                 *[table.source] * sources,
                 *[table.panel or ""] * panels,
@@ -1903,23 +2251,15 @@ def _write_csv(file: Path | TextIO, tables: Sequence[_Table], *, panels: bool) -
             ]
             padding = [""] * max(0, width - curve.shape[1])
             shown = figures[: min(width, curve.shape[1])]
-            if table.ranges is None:
-                writer.writerows(
-                    [*start, *map(_cell, row, shown, strict=True), *padding]
-                    for row in curve[:, :width]
-                )
-            else:
-                extents = table.ranges[number - 1]
-                for row in curve[:, :width]:
+            for row in curve[:, :width]:
+                cells = [*map(_cell, row, shown, strict=True), *padding]
+                if wide:  # the other y column is empty
+                    cells.insert(len(_XY) - right, "")
+                if table.ranges is not None:
+                    extents = table.ranges[number - 1]
                     span = extents.get((row[0], row[1]), (math.nan, math.nan))
-                    writer.writerow(
-                        [
-                            *start,
-                            *map(_cell, row, shown, strict=True),
-                            *padding,
-                            *map(_cell, span, (along, along), strict=True),
-                        ]
-                    )
+                    cells += map(_cell, span, (along, along), strict=True)
+                writer.writerow([*start, *cells])
     if isinstance(file, Path):
         file.write_text(text.getvalue(), encoding="utf-8")
     else:
@@ -2009,6 +2349,19 @@ def _count(text: str) -> int:
         msg = f"expected a positive whole number, got {text!r}"
         raise argparse.ArgumentTypeError(msg)
     return count
+
+
+def _side(text: str) -> str:
+    """Parse a --y2 option: a -c option, or the position of a -m key.
+
+    It is written as ``_written`` writes a -c option, or as ``x,y`` with
+    each number written shortest, so that it matches the option that picks
+    a curve, however it is typed.
+    """
+    if "," in text:
+        x, y = _point(text)
+        return f"{x:g},{y:g}"
+    return _written(_selector(text))
 
 
 def _selector(text: str) -> _Selector:

@@ -19,6 +19,7 @@ import cv2
 import numpy as np
 import numpy.typing as npt
 import pytest
+from matplotlib.axes import Axes as PlotAxes
 from matplotlib.figure import Figure
 
 from plottracer import (
@@ -35,7 +36,7 @@ from plottracer import (
     load_image,
     metadata,
 )
-from plottracer.cli import _names, _options, main
+from plottracer.cli import _by_colour, _by_name, _names, _options, main
 
 type Curve = Callable[[npt.NDArray[np.float64]], npt.NDArray[np.float64]]
 
@@ -1436,6 +1437,12 @@ def test_accepts_points_with_spaces_and_exponents(
         ([*SERIES, "-c", "000000", "-m", "1,1"], "not allowed with argument"),
         (["plot.png", "-l", "80,44"], "give the reference points of the -l"),
         (["plot.png", "--log", "x"], "--log needs -p"),
+        (["plot.png", "-p2", "0,0", "-p2", "1,1"], "the left y-axis with -p, too"),
+        ([*SPECTRUM, "-l2", "80,44"], "give the reference points of the -l2"),
+        ([*SPECTRUM, "-p2", "0,0"], "give at least 2 reference points with -p2"),
+        ([*SPECTRUM, "--log-y2"], "--log-y2 needs -p2"),
+        (["plot.png", "--y2", "blue"], "expected a colour written as RRGGBB"),
+        (["plot.png", "--y2", "1,b"], "expected a point written as x,y"),
         ([*SPECTRUM, "--log", "z"], "invalid choice: 'z'"),
         (["plot.png", "--page", "2"], "--page and --box choose what to read in a PDF"),
         (["plot.png", "--box", "0,0,1,1"], "--page and --box choose what to read"),
@@ -1652,21 +1659,445 @@ def test_reads_panels_of_a_drawing_that_share_axes(
         np.testing.assert_allclose(data[:, 1], truth(data[:, 0]), atol=2e-5)
 
 
-def test_says_how_to_leave_out_a_second_y_axis_of_a_drawing(
+def left_curve(x: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
+    """Return the curve that ``twin_plot`` plots against the left y-axis."""
+    return np.sin(x) + 1.5
+
+
+def right_curve(x: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
+    """Return the curve that ``twin_plot`` plots against the right y-axis."""
+    return 100 * np.cos(x) + 200
+
+
+def twin_plot(
+    path: Path,
+    *,
+    marks: str = "",
+    titles: tuple[str, str] | None = None,
+    legend: bool = False,
+) -> tuple[PlotAxes, PlotAxes]:
+    """Save a plot with a second y-axis, on the right, as matplotlib's twinx draws it.
+
+    The blue curve, of ``left_curve``, is plotted against the left y-axis,
+    and the orange one, of ``right_curve``, against the right. ``marks``
+    names the parts of the right y-axis drawn orange, of its labels, title
+    and line, or ``left`` for the left y-axis's labels drawn blue. The tick
+    labels stay positive, as matplotlib 3.10 writes minus signs into PDF
+    files that PDFium extracts no text for.
+
+    Returns:
+        The axes of the left and right y-axes.
+    """
+    x = np.linspace(0, 10, 200)
+    figure = Figure(figsize=(6.4, 4))
+    figure.subplots_adjust(right=0.8)
+    axes = figure.subplots()
+    twin = axes.twinx()
+    lines = [
+        *axes.plot(x, left_curve(x), "C0", label="Voltage"),
+        *twin.plot(x, right_curve(x), "C1", label="Current"),
+    ]
+    if titles:
+        axes.set_ylabel(titles[0])
+        twin.set_ylabel(titles[1])
+    if "labels" in marks:
+        twin.tick_params(axis="y", labelcolor="C1")
+    if "title" in marks:
+        twin.yaxis.label.set_color("C1")
+    if "line" in marks:
+        twin.spines["right"].set_color("C1")
+    if "left" in marks:
+        axes.tick_params(axis="y", labelcolor="C0")
+    if legend:
+        axes.legend(handles=lines, loc="upper center")
+    figure.savefig(path)
+    return axes, twin
+
+
+def sides(output: str) -> tuple[list[str], np.ndarray, np.ndarray]:
+    """Return the header of a CSV of two curves, one per y-axis, and their rows.
+
+    Each curve's rows hold x and its value, from the column of its y-axis,
+    and the other column is checked to be empty.
+    """
+    header, *rows = csv.reader(output.splitlines())
+    first = [row for row in rows if row[0] == rows[0][0]]
+    second = [row for row in rows if row[0] != rows[0][0]]
+    assert all(row[3] == "" for row in first)
+    assert all(row[2] == "" for row in second)
+    left = np.array([row[1:3] for row in first], dtype=float)
+    right = np.array([[row[1], row[3]] for row in second], dtype=float)
+    return header, left, right
+
+
+@pytest.mark.parametrize("suffix", ["pdf", "svg"])
+def test_reads_a_second_y_axis_of_a_drawing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], suffix: str
+) -> None:
+    path = tmp_path / f"twinx.{suffix}"
+    twin_plot(path)
+
+    assert main([str(path), "-n", "2"]) == 1
+    assert (
+        "the plot has a second y-axis, on the right, but nothing shows which "
+        "curves are plotted against it; give --y2 for each that is, of 1f77b4 "
+        "and ff7f0e\n"
+    ) in capsys.readouterr().err
+    assert main([str(path), "-n", "2", "--y2", "FF7F0E"]) == 0
+
+    output = capsys.readouterr()
+    assert "right y-axis with ticks at 100, 125, 150, " in output.err
+    header, left, right = sides(output.out)
+    assert header == ["series", "x", "y", "y2"]
+    np.testing.assert_allclose(left[:, 1], left_curve(left[:, 0]), atol=2e-5)
+    # Written to 6 significant figures, x to within 5e-6, which the slope of
+    # up to 100 makes 5e-4.
+    np.testing.assert_allclose(right[:, 1], right_curve(right[:, 0]), atol=1e-3)
+    assert left[:, 0].min() == right[:, 0].min() == pytest.approx(0, abs=1e-6)
+
+
+@pytest.mark.parametrize("suffix", ["pdf", "svg"])
+@pytest.mark.parametrize("marks", ["labels", "title", "line", "left"])
+def test_places_curves_by_the_colours_of_the_axes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], suffix: str, marks: str
+) -> None:
+    path = tmp_path / f"twinx.{suffix}"
+    twin_plot(path, marks=marks, titles=("Voltage (V)", "Current (mA)"))
+
+    assert main([str(path), "-n", "2"]) == 0
+
+    header, _, right = sides(capsys.readouterr().out)
+    assert header == ["series", "x", "Voltage (V)", "Current (mA)"]
+    np.testing.assert_allclose(right[:, 1], right_curve(right[:, 0]), atol=1e-3)
+
+
+@pytest.mark.parametrize("suffix", ["pdf", "svg"])
+def test_places_curves_by_their_names_in_the_legend(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], suffix: str
+) -> None:
+    path = tmp_path / f"twinx.{suffix}"
+    twin_plot(path, titles=("Voltage (V)", "Current (mA)"), legend=True)
+
+    assert main([str(path), "-n", "2"]) == 0
+
+    output = capsys.readouterr().out
+    header, _, right = sides(output)
+    assert header == ["series", "x", "Voltage (V)", "Current (mA)"]
+    assert {row.split(",")[0] for row in output.splitlines()[1:]} == {
+        "Voltage",
+        "Current",
+    }
+    np.testing.assert_allclose(right[:, 1], right_curve(right[:, 0]), atol=1e-3)
+
+
+@pytest.mark.parametrize("suffix", ["pdf", "svg"])
+def test_reads_the_title_and_scale_of_a_second_y_axis(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], suffix: str
+) -> None:
+    x = np.linspace(0, 10, 200)
+    figure = Figure(figsize=(6.4, 4))
+    figure.subplots_adjust(right=0.8)
+    axes = figure.subplots()
+    axes.plot(x, left_curve(x), "C0")
+    twin = axes.twinx()
+    twin.plot(x, 1e5 * right_curve(x), "C1")
+    # A positive exponent, as matplotlib 3.10 writes minus signs into PDF
+    # files that PDFium extracts no text for.
+    twin.ticklabel_format(axis="y", style="sci", scilimits=(0, 0))
+    # Written downwards, as spreadsheets write the title of a second y-axis.
+    twin.set_ylabel("Current (A)", rotation=270, labelpad=12)
+    for drawn in (axes, twin):  # no right-hand axis line, but tick marks
+        drawn.spines["right"].set_visible(False)
+    path = tmp_path / f"scaled.{suffix}"
+    figure.savefig(path)
+
+    assert main([str(path), "-n", "2", "--y2", "ff7f0e"]) == 0
+
+    output = capsys.readouterr()
+    assert 'right y-axis "Current (A)" with ticks at 1e+07, 1.25e+07, ' in output.err
+    header, _, right = sides(output.out)
+    assert header == ["series", "x", "y", "Current (A)"]
+    np.testing.assert_allclose(right[:, 1], 1e5 * right_curve(right[:, 0]), rtol=1e-5)
+
+
+def test_names_a_second_y_axis_with_the_title_of_the_first(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    path = tmp_path / "twinx.svg"
+    twin_plot(path, titles=("Signal", "Signal"))
+
+    assert main([str(path), "-n", "2", "--y2", "ff7f0e"]) == 0
+
+    header, _, _ = sides(capsys.readouterr().out)
+    assert header == ["series", "x", "Signal", "Signal (right)"]
+
+
+def test_writes_curves_of_plots_without_a_second_y_axis_against_the_left(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    twin = tmp_path / "twinx.svg"
+    twin_plot(twin)
     x = np.linspace(0, 10, 100)
     figure = Figure(figsize=(6.4, 4))
     axes = figure.subplots()
-    axes.plot(x, np.sin(x) + 1.5)
-    axes.twinx().plot(x, 100 * np.cos(x) + 200, color="C1")
-    path = tmp_path / "twinx.pdf"
-    figure.savefig(path)
+    axes.plot(x, left_curve(x), "C0")
+    axes.plot(x, left_curve(x) / 2, "C1")
+    plain = tmp_path / "plain.svg"
+    figure.savefig(plain)
 
-    assert main([str(path)]) == 1
-    assert "with other values than the left's; leave it out with --box" in (
-        capsys.readouterr().err
+    assert main([str(twin), str(plain), "-n", "2", "--y2", "ff7f0e"]) == 0
+
+    output = capsys.readouterr()
+    assert (
+        "plottracer: --y2 ff7f0e picks a curve of a plot without a second y-axis, "
+        "so it is read against the y-axis it has\n"
+    ) in output.err
+    header, *rows = csv.reader(output.out.splitlines())
+    assert header == ["source", "series", "x", "y", "y2"]
+    plotted = [row for row in rows if row[0] == str(plain)]
+    assert plotted
+    assert {row[4] for row in plotted} == {""}
+
+
+def test_reads_a_second_y_axis_of_an_image(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def cosine(x: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
+        return 100 * np.cos(x)
+
+    # The plot of the issue that asked for second y-axes, with minus signs.
+    x = np.linspace(0, 10, 200)
+    figure = Figure(figsize=(6.4, 4))
+    axes = figure.subplots()
+    axes.plot(x, left_curve(x), "C0")
+    axes.twinx().plot(x, cosine(x), "C1")
+    path = tmp_path / "twinx.png"
+    figure.savefig(path, dpi=100)
+
+    assert main([str(path), "-n", "2", "--y2", "ff7f0e", "--trace-range"]) == 0
+
+    output = capsys.readouterr()
+    assert "right y-axis with ticks at -100, -75, -50, -25, 0, 25, 50, 75, 100\n" in (
+        output.err
     )
+    header, *rows = csv.reader(output.out.splitlines())
+    assert header == ["series", "x", "y", "y2", "trace_low", "trace_high"]
+    for column, curve, span in ((2, left_curve, 2), (3, cosine, 200)):
+        data = np.array(
+            [(row[1], row[column], row[4]) for row in rows if row[column]], dtype=float
+        )
+        # Within the curve's x range, as the line's round ends reach beyond.
+        inside = data[(data[:, 0] >= 0) & (data[:, 0] <= 10)]
+        assert np.abs(inside[:, 1] - curve(inside[:, 0])).max() < 0.01 * span
+        # The stroke's edges lie in the units of the curve's own axis.
+        assert np.abs(inside[:, 2] - inside[:, 1]).max() < 0.02 * span
+
+
+def twin_points(axes: PlotAxes, twin: PlotAxes, points: Sequence[Point]) -> list[str]:
+    """Return -p, -l, -p2 and -l2 options for points on each y-axis of a drawing.
+
+    The first three points are on the left y-axis's scale, the rest on the
+    right's, and their positions are in points on the page.
+    """
+    options = []
+    for number, (x, y) in enumerate(points):
+        drawn, suffix = (axes, "") if number < 3 else (twin, "2")
+        place = drawn.transData.transform((x, y)) * 72 / 100  # 100 dots per inch
+        options += [f"-p{suffix}", f"{x:g},{y:g}", f"-l{suffix}"]
+        options.append("{:.6f},{:.6f}".format(*place))
+    return options
+
+
+def test_calibrates_a_second_y_axis_from_reference_points(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = tmp_path / "twinx.pdf"
+    axes, twin = twin_plot(path)
+    points = [(0, 1), (10, 1), (0, 2), (10, 150), (10, 250)]
+    options = [*twin_points(axes, twin, points), "-n", "2", "--y2", "ff7f0e"]
+    sidecar = tmp_path / "twinx.json"
+
+    assert main([str(path), *options, "--metadata", str(sidecar)]) == 0
+
+    first = capsys.readouterr().out
+    _, left, right = sides(first)
+    np.testing.assert_allclose(left[:, 1], left_curve(left[:, 0]), atol=1e-4)
+    np.testing.assert_allclose(right[:, 1], right_curve(right[:, 0]), atol=1e-2)
+    record = json.loads(sidecar.read_text())
+    plot = record["inputs"][0]["plots"][0]
+    assert [value for value, _ in plot["calibration"]["y2"]["ticks"]] == [150, 250]
+    assert [series["right"] for series in plot["series"]] == [False, True]
+    command = shlex.split(record["reproduce"])
+    assert command.count("-p2") == command.count("-l2") == 2
+    # Each curve of a drawing is picked by its style too.
+    assert command[-2:] == ["--y2", "ff7f0e:solid"]
+
+    # Clicked on, in the page drawn 2 pixels to the point, the -l2 positions
+    # are printed to reuse.
+    clicks = [
+        (float(x) * 2, float(y) * 2)
+        for x, y in (options[index].split(",") for index in (15, 19))
+    ]
+    monkeypatch.setattr(interactive, "pick_points", lambda _image, _labels: clicks)
+    unclicked = [*options[:14], *options[16:18], *options[20:]]
+    assert main([str(path), *unclicked]) == 0
+    output = capsys.readouterr()
+    assert "plottracer: locations: -l2 " in output.err
+    assert output.out == first
+
+
+@pytest.mark.parametrize(
+    ("points", "extra", "message"),
+    [
+        ([(10, 150)], ["-p2", "10,250"], "got 2 -p2 points but 1 -l2 locations"),
+        ([(10, 150), (0, 150)], [], "the -p2 points must span the right y-axis"),
+    ],
+)
+def test_refuses_reference_points_that_do_not_fit_a_second_y_axis(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    points: list[Point],
+    extra: list[str],
+    message: str,
+) -> None:
+    path = tmp_path / "twinx.pdf"
+    axes, twin = twin_plot(path)
+    options = twin_points(axes, twin, [(0, 1), (10, 1), (0, 2), *points])
+
+    assert main([str(path), *options, *extra, "-n", "2"]) == 1
+    assert message in capsys.readouterr().err
+
+
+def test_calibrates_a_logarithmic_second_y_axis_of_an_image(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    x = np.linspace(1, 10, 100)
+    figure = Figure(figsize=(6.4, 4))
+    axes = figure.subplots()
+    axes.plot(x, left_curve(x), "C0")
+    twin = axes.twinx()
+    twin.semilogy(x, 10 ** (x / 2) * (2 + np.sin(x)), "C1")
+    path = tmp_path / "twinx.png"
+    figure.savefig(path, dpi=100)
+    options = []
+    for drawn, (px, py), suffix in (
+        (axes, (2, 1), ""),
+        (axes, (8, 1), ""),
+        (axes, (2, 2), ""),
+        (twin, (5, 10), "2"),
+        (twin, (5, 1e4), "2"),
+    ):
+        place = drawn.transData.transform((px, py))  # in pixels from the bottom left
+        options += [f"-p{suffix}", f"{px:g},{py:g}", f"-l{suffix}"]
+        options.append("{:.3f},{:.3f}".format(*place))
+    options += ["--log-y2", "-n", "2", "--y2", "ff7f0e"]
+    sidecar = tmp_path / "twinx.json"
+
+    assert main([str(path), *options, "--metadata", str(sidecar)]) == 0
+
+    first = capsys.readouterr().out
+    _, _, right = sides(first)
+    inside = right[(right[:, 0] >= 1) & (right[:, 0] <= 10)]
+    expected = inside[:, 0] / 2 + np.log10(2 + np.sin(inside[:, 0]))
+    np.testing.assert_allclose(np.log10(inside[:, 1]), expected, atol=0.02)
+    assert "--log-y2" in shlex.split(json.loads(sidecar.read_text())["reproduce"])
+
+    # Clicked on, the -l2 positions are printed to reuse.
+    clicks = [
+        (float(x), float(y))
+        for x, y in (options[index].split(",") for index in (15, 19))
+    ]
+    monkeypatch.setattr(interactive, "pick_points", lambda _image, _labels: clicks)
+    assert main([str(path), *options[:14], *options[16:18], *options[20:]]) == 0
+    output = capsys.readouterr()
+    printed = " ".join(f"-l2 {x:g},{y:g}" for x, y in clicks)
+    assert f"plottracer: locations: {printed}\n" in output.err
+    assert output.out == first
+
+
+@pytest.mark.parametrize(
+    ("ink", "colours", "right"),
+    [
+        ((255, 127, 14), ((31, 119, 180), (255, 127, 14)), True),
+        ((31, 119, 180), ((31, 119, 180), (255, 127, 14)), False),
+        ((31, 119, 180), ((31, 119, 180), (31, 119, 180)), None),  # alike
+        ((44, 160, 44), ((31, 119, 180), (255, 127, 14)), None),  # near neither
+        ((44, 160, 44), (None, (255, 127, 14)), False),  # not the right's
+        ((44, 160, 44), (None, None), None),
+    ],
+)
+def test_places_a_curve_by_the_colours_of_the_axes(
+    ink: tuple[int, int, int],
+    colours: tuple[tuple[int, int, int] | None, tuple[int, int, int] | None],
+    right: bool | None,
+) -> None:
+    assert _by_colour(ink, colours) is right
+
+
+@pytest.mark.parametrize(
+    ("name", "titles", "right"),
+    [
+        ("Current", ("Voltage (V)", "Current (mA)"), True),
+        ("Voltage of cell A", ("Voltage / V", "Current (mA)"), False),
+        ("T", ("Temperature (K)", "T (K)"), True),
+        ("Signal", ("Signal", "Signal"), None),  # both
+        ("Fit", ("Voltage (V)", None), None),  # neither
+        (None, ("Voltage (V)", "Current (mA)"), None),
+    ],
+)
+def test_places_a_curve_by_its_name_in_the_legend(
+    name: str | None, titles: tuple[str | None, str | None], right: bool | None
+) -> None:
+    assert _by_name(name, titles) is right
+
+
+def test_places_series_of_markers_by_their_keys(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    x = np.arange(1.0, 10.0)
+    figure = Figure(figsize=(6.4, 4))
+    axes = figure.subplots()
+    axes.plot(x, x / 4 + 1, "o", color="C0")
+    twin = axes.twinx()
+    twin.plot(x, x**2 + 100, "s", color="C1")
+    path = tmp_path / "markers.pdf"
+    figure.savefig(path)
+    keys = [
+        "{:g},{:g}".format(*np.round(drawn.transData.transform(point) * 0.72, 2))
+        for drawn, point in ((axes, (1, 1.25)), (twin, (5, 125)))
+    ]
+    options = [str(path), "-m", keys[0], "-m", keys[1]]
+
+    assert main(options) == 1
+    assert f"of {keys[0]} and {keys[1]}\n" in capsys.readouterr().err
+    assert main([*options, "--y2", keys[1]]) == 0
+
+    _, left, right = sides(capsys.readouterr().out)
+    np.testing.assert_allclose(left[:, 1], left[:, 0] / 4 + 1, atol=1e-4)
+    np.testing.assert_allclose(right[:, 1], right[:, 0] ** 2 + 100, atol=1e-3)
+
+
+def test_metadata_reapplies_the_second_y_axis_and_its_colour(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "twinx.svg"
+    twin_plot(path, marks="labels")
+    sidecar = tmp_path / "twinx.json"
+
+    assert main([str(path), "-n", "2", "--metadata", str(sidecar)]) == 0
+
+    first = capsys.readouterr().out
+    plot = json.loads(sidecar.read_text())["inputs"][0]["plots"][0]
+    y2 = plot["calibration"]["y2"]
+    assert y2["colour"] == [255, 127, 14]
+    assert y2["line"] == pytest.approx(0.8 * 460.8)
+    assert "colour" not in plot["calibration"]["y"]
+    assert main([str(path), "--axes-from", str(sidecar), "-n", "2"]) == 0
+    assert capsys.readouterr().out == first
 
 
 @pytest.mark.parametrize("suffix", ["pdf", "svg"])

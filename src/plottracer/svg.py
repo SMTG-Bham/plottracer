@@ -10,6 +10,7 @@ import re
 import unicodedata
 import xml.etree.ElementTree as ET
 import zlib
+from collections import Counter
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -488,17 +489,12 @@ class _Reader:
         if clip is None:
             return None
         identity = element.get("id")
-        inherited = {
-            key: declared[key]
-            for key in _INHERITED & declared.keys()
-            if declared[key] != "inherit"
-        }
         size = _length(declared.get("font-size"), state.size, state.size)
         return replace(
             state,
             matrix=matrix,
             clip=clip,
-            styles=state.styles | inherited,
+            styles=state.styles | _inherited(declared),
             opacity=state.opacity * _opacity(declared.get("opacity")),
             size=state.size if size is None else size,
             depth=state.depth + 1,
@@ -699,12 +695,16 @@ class _Reader:
             matrix = state.matrix @ _transform(element.get("transform", ""))
             boxes = [_bounds(np.vstack(points))] if points else []
             slant = _angle(matrix)
+            styles = state.styles | _inherited(_declared(element, self.sheet))
+            colour = self._paint(replace(state, styles=styles), "fill", "black")
         else:
             first = len(self.chars)
             self.walk(element, state)
             chars, self.chars[first:] = self.chars[first:], []
             boxes = [char.box for char in chars]
             slant = chars[0].angle if chars else 0
+            colours = Counter(char.colour for char in chars)
+            colour = colours.most_common(1)[0][0] if chars else None
         if boxes:
             self.texts.append(
                 _Text(
@@ -714,6 +714,7 @@ class _Reader:
                     max(box[2] for box in boxes),
                     max(box[3] for box in boxes),
                     slant=slant,
+                    colour=colour,
                 )
             )
 
@@ -741,7 +742,9 @@ class _Reader:
                 last = char == " " and number == len(run) - 1
                 if not (char in _ZERO_WIDTH or last) and _visible(span.state):
                     moved = start + (x - start) * stretch - shift
-                    self.chars.append(_letter(char, span, moved, y, advance * stretch))
+                    letter = _letter(char, span, moved, y, advance * stretch)
+                    colour = self._paint(span.state, "fill", "black")
+                    self.chars.append(replace(letter, colour=colour))
 
     def _letters(
         self, element: ET.Element, spans: list[_Span], index: int
@@ -1023,6 +1026,15 @@ def _declarations(text: str) -> dict[str, str]:
         if value.strip():
             declared[key.strip().lower()] = value.replace("!important", "").strip()
     return declared
+
+
+def _inherited(declared: dict[str, str]) -> dict[str, str]:
+    """Return the properties an element declares that those it holds inherit."""
+    return {
+        key: declared[key]
+        for key in _INHERITED & declared.keys()
+        if declared[key] != "inherit"
+    }
 
 
 def _rules(root: ET.Element) -> list[_Rule]:

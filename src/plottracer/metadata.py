@@ -10,13 +10,14 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from importlib import metadata
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
 from . import __version__, legends
 from .axes import Axes
 from .calibration import Calibration, Point, Tick
-from .digitize import Image
+from .digitize import Colour, Image
 
 
 @dataclass
@@ -36,7 +37,10 @@ class AxisRecord:
 
 @dataclass
 class SeriesRecord:
-    """The chosen series and the number of rows written for it."""
+    """The chosen series and the number of rows written for it.
+
+    ``right`` is whether it is plotted against a second y-axis, on the right.
+    """
 
     number: int
     colour: str | None
@@ -44,6 +48,7 @@ class SeriesRecord:
     width: float | None
     selector: str | None
     points: int
+    right: bool = False
 
 
 @dataclass
@@ -112,6 +117,8 @@ class InputRecord:
     level_degrees: float | None = None
     points: list[Point] = field(default_factory=list)
     locations: list[Point] = field(default_factory=list)
+    points2: list[Point] = field(default_factory=list)
+    locations2: list[Point] = field(default_factory=list)
     markers: list[Point] = field(default_factory=list)
     plot_count: int = 1
     region: Region = field(default_factory=Region)
@@ -146,7 +153,12 @@ def calibration_record(
     points: Sequence[Point],
     source: str,
 ) -> dict[str, object]:
-    """Describe each fitted axis from the measurements used to fit it."""
+    """Describe each fitted axis from the measurements used to fit it.
+
+    A second y-axis, on the right, of the axes read is described too, as
+    ``y2_record`` describes it, and the colour that marks each y-axis, if
+    any.
+    """
     if axes:
         xs, ys = list(axes.x_ticks), list(axes.y_ticks)
         titles = axes.x_title, axes.y_title
@@ -156,7 +168,7 @@ def calibration_record(
         ys = [(p[1], d[1]) for p, d in zip(pixels, points, strict=True)]
         titles = None, None
         offsets = 0.0, 0.0
-    return {
+    record: dict[str, object] = {
         "source": source,
         "x": asdict(
             replace(
@@ -170,19 +182,43 @@ def calibration_record(
                 offset=offsets[0],
             )
         ),
-        "y": asdict(
-            replace(
-                _axis(
-                    ys,
-                    titles[1],
-                    calibration.y_log,
-                    calibration.y_scale,
-                    calibration.y_offset,
-                ),
-                offset=offsets[1],
-            )
+        "y": _coloured(
+            asdict(
+                replace(
+                    _axis(
+                        ys,
+                        titles[1],
+                        calibration.y_log,
+                        calibration.y_scale,
+                        calibration.y_offset,
+                    ),
+                    offset=offsets[1],
+                )
+            ),
+            axes.y_colour if axes else None,
         ),
     }
+    if axes and axes.right:
+        record["y2"] = y2_record(axes.right)
+    return record
+
+
+def y2_record(axes: Axes) -> dict[str, object]:
+    """Describe a second y-axis, on the right, of a plot, from its ticks.
+
+    ``axes`` are its own, whose y-axis it is, and whose origin's x is where
+    its line lies, which the record gives as ``line``, with its colour, if
+    any.
+    """
+    fit = axes.calibration
+    axis = _axis(axes.y_ticks, axes.y_title, fit.y_log, fit.y_scale, fit.y_offset)
+    record = asdict(replace(axis, offset=axes.y_offset)) | {"line": fit.origin[0]}
+    return _coloured(record, axes.y_colour)
+
+
+def _coloured(record: dict[str, object], colour: Colour | None) -> dict[str, object]:
+    """Return an axis's record with its colour, if it has one."""
+    return record if colour is None else record | {"colour": list(colour)}
 
 
 def recorded_axes(path: Path, image: Path) -> tuple[Axes, Region]:
@@ -221,11 +257,47 @@ def recorded_axes(path: Path, image: Path) -> tuple[Axes, Region]:
             )
             for row in entry["region"].get("legend", [])
         ]
-        offsets = (float(axis.get("offset", 0.0)) for axis in (x, y))
-        return Axes(fit, xs, ys, x["title"], y["title"], *offsets), region
+        offsets = [float(axis.get("offset", 0.0)) for axis in (x, y)]
+        right = None
+        if y2 := plot["calibration"].get("y2"):
+            ticks = tuple((float(pixel), float(value)) for value, pixel in y2["ticks"])
+            line = (float(y2["line"]), float(oy))
+            right = Axes(
+                Calibration.from_ticks(
+                    xs, ticks, line, x_log=x["log"], y_log=y2["log"]
+                ),
+                xs,
+                ticks,
+                x["title"],
+                y2["title"],
+                offsets[0],
+                float(y2.get("offset", 0.0)),
+                y_colour=_colour(y2),
+            )
+        axes = Axes(
+            fit,
+            xs,
+            ys,
+            x["title"],
+            y["title"],
+            offsets[0],
+            offsets[1],
+            right=right,
+            y_colour=_colour(y),
+        )
+        return axes, region
     except (StopIteration, KeyError, TypeError, IndexError, ValueError) as error:
         msg = f"{path} has no valid single-plot calibration for {image}"
         raise ValueError(msg) from error
+
+
+def _colour(axis: dict[str, Any]) -> Colour | None:
+    """Return the colour recorded for an axis, if any."""
+    colour = axis.get("colour")
+    if colour is None:
+        return None
+    red, green, blue = (int(level) for level in colour)
+    return red, green, blue
 
 
 def reproduce(
@@ -236,7 +308,12 @@ def reproduce(
     """Build a shell-quoted command using the original positions and selected series."""
     args = ["plottracer", record.path]
     if record.points and not (record.region.annotations or record.region.legend):
-        for flag, pairs in (("-p", record.points), ("-l", record.locations)):
+        for flag, pairs in (
+            ("-p", record.points),
+            ("-l", record.locations),
+            ("-p2", record.points2),
+            ("-l2", record.locations2),
+        ):
             for x, y in pairs:
                 args.extend((flag, f"{float(x)!r},{float(y)!r}"))
     else:
@@ -248,15 +325,30 @@ def reproduce(
         args.extend(("--page", str(record.page)))
     if record.box is not None:
         args.extend(("--box", ",".join(map(str, record.box))))
+    return shlex.join(args + _picks(record))
+
+
+def _picks(record: InputRecord) -> list[str]:
+    """Return the options that pick the series of a plot, and those on the right.
+
+    Each series is picked by its -c option, or its -m key, and one plotted
+    against a second y-axis, on the right, by a --y2 option too.
+    """
+    args: list[str] = []
+    right: list[str] = []
     for series in record.plots[0].series:
         if series.selector:
             selector = series.selector
             if series.width is not None and ":" not in selector:
                 selector = f"{selector}:{series.style}"
             args.extend(("-c", selector))
-    for x, y in record.markers:
+            right += ["--y2", selector] * series.right
+    # Series found by -m keys are in the keys' order; others have no keys.
+    sides = [series.right for series in record.plots[0].series]
+    for (x, y), side in zip(record.markers, sides, strict=False):
         args.extend(("-m", f"{float(x)!r},{float(y)!r}"))
-    return shlex.join(args)
+        right += ["--y2", f"{x:g},{y:g}"] * side
+    return args + right
 
 
 def save(path: Path, argv: Sequence[str], inputs: Sequence[InputRecord]) -> None:
