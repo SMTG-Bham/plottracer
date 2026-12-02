@@ -1,6 +1,7 @@
 """Tests for the command-line interface, using the example plots."""
 
 import csv
+import ctypes
 import dataclasses
 import gzip
 import hashlib
@@ -1441,6 +1442,48 @@ def test_batch_reuses_clicked_points_and_first_colour_order(
         "series.preview.png",
         "series.2.preview.png",
     }
+
+
+def sideways(path: Path, rotate: int) -> Path:
+    """Write examples/labelled.pdf drawn turned on its page, as /Rotate shows it.
+
+    Its content is turned back from how viewers turn it, rotate degrees
+    clockwise, as a landscape figure on portrait paper is drawn sideways.
+    """
+    pdfium = pytest.importorskip("pypdfium2")
+    raw = pytest.importorskip("pypdfium2.raw")
+    document = pdfium.PdfDocument(LABELLED_PDF)
+    page = document[0]
+    left, bottom, right, top = page.get_bbox()
+    width, height = right - left, top - bottom
+    a, b, c, d, e, f, size = {
+        90: (0, 1, -1, 0, bottom + height, -left, (height, width)),
+        180: (-1, 0, 0, -1, left + width, bottom + height, (width, height)),
+        270: (0, -1, 1, 0, -bottom, left + width, (height, width)),
+    }[rotate]
+    turn = raw.FS_MATRIX(a, b, c, d, e, f)
+    raw.FPDFPage_TransFormWithClip(page.raw, ctypes.byref(turn), None)
+    page.set_mediabox(0, 0, *size)
+    page.set_cropbox(0, 0, *size)
+    page.set_rotation(rotate)
+    document.save(path)
+    return path
+
+
+@pytest.mark.parametrize("rotate", [90, 180, 270])
+def test_reads_turned_pages_as_shown(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], rotate: int
+) -> None:
+    assert main([LABELLED_PDF]) == 0
+    expected = capsys.readouterr()
+    path = sideways(tmp_path / "landscape.pdf", rotate)
+    preview = tmp_path / "preview.png"
+
+    assert main([str(path), "--preview", str(preview)]) == 0
+    assert capsys.readouterr() == expected
+    assert main([LABELLED_PDF, "--preview", str(tmp_path / "upright.png")]) == 0
+    capsys.readouterr()
+    assert preview.read_bytes() == (tmp_path / "upright.png").read_bytes()
 
 
 @pytest.mark.parametrize("suffix", ["pdf", "svg"])

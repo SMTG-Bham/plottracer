@@ -2,6 +2,7 @@
 
 import ctypes
 import functools
+import io
 import itertools
 import math
 import os
@@ -271,6 +272,11 @@ def load_pdf(
     of curved pieces, and images on white, with any transparency, as they
     are shown.
 
+    A page that viewers turn, as its ``/Rotate`` entry says, such as a
+    landscape figure drawn sideways on portrait paper, is read as they show
+    it, turned as ``_upright`` turns it, so positions are measured from the
+    bottom-left corner of the page as shown.
+
     The PDF is read with pypdfium2, which the ``pdf`` extra installs.
 
     Args:
@@ -314,6 +320,9 @@ def _load_pdf(
         msg = f"{os.fspath(path)!r} has no page {page}, only {len(document)}"
         raise ValueError(msg)
     sheet = document[page - 1]
+    if sheet.get_rotation():
+        content = _upright(document, sheet)
+        sheet = pdfium.PdfDocument(content)[page - 1]
     bounds = _edges(sheet.get_bbox())
     texts = _texts(sheet)
     if box is None:
@@ -336,6 +345,32 @@ def _load_pdf(
     return Drawing(
         path, page, area, tuple(texts), tuple(paths), tuple(pictures), pdf_bytes=content
     )
+
+
+def _upright(document: Any, sheet: Any) -> bytes:
+    """Return a PDF document with a page turned as viewers turn it, unturned.
+
+    Viewers turn a page clockwise by its rotation. Its content is turned so
+    instead, about its box, which is turned too, with its bottom-left corner
+    at 0, 0, and its rotation set to 0, so that what is read, and what a
+    preview draws, lies where the page shows it.
+    """
+    left, bottom, right, top = sheet.get_bbox()
+    width, height = right - left, top - bottom
+    a, b, c, d, e, f, size = {
+        90: (0, -1, 1, 0, -bottom, left + width, (height, width)),
+        180: (-1, 0, 0, -1, left + width, bottom + height, (width, height)),
+        270: (0, 1, -1, 0, bottom + height, -left, (height, width)),
+    }[sheet.get_rotation()]
+    raw = _pdfium().raw
+    turn = raw.FS_MATRIX(a, b, c, d, e, f)
+    raw.FPDFPage_TransFormWithClip(sheet.raw, ctypes.byref(turn), None)
+    sheet.set_mediabox(0, 0, *size)
+    sheet.set_cropbox(0, 0, *size)
+    sheet.set_rotation(0)
+    buffer = io.BytesIO()
+    document.save(buffer)
+    return buffer.getvalue()
 
 
 def _graphics(sheet: Any) -> Iterator[pdf_figures.Graphic]:

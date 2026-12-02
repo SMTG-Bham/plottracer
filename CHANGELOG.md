@@ -25,6 +25,9 @@
   Inkscape's optimised SVG and R's svglite write them, are read with their
   colours. They were read with SVG's defaults, filled in black, so no curve
   was found.
+- PDF pages turned by `/Rotate`, as landscape figures on portrait paper are,
+  are read as viewers show them. Their axes were read swapped, without a
+  warning.
 
 ## 0.2.0 (2026-11-26)
 

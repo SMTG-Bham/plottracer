@@ -1760,9 +1760,12 @@ this size can still be misread, including axis titles.
   a marker, markers each in a colour of their own, as a colour map draws
   them, make series of one point each, and a marker with a text level with it
   close by, right of and above the axes, is taken for a legend's key.
-- A plot drawn turned on its page, as on a landscape page that the PDF shows
-  turned with its `/Rotate` setting, is read as drawn, and its axes cannot be
-  read.
+- A PDF page that viewers show turned, by its `/Rotate` setting, as a
+  landscape figure drawn sideways on portrait paper is, is read as they show
+  it, so `--box`, `-l` and `-m` positions, and the preview, are measured from
+  the bottom-left corner of the page as shown. EPS and PostScript files
+  marked `%%Orientation: Landscape`, and images of pages scanned sideways,
+  are not turned.
 - In an image, error bars are read only through filled markers, or with
   `-m`, so the bars of open markers, without `-m`, and of lines drawn
   without markers are not read, and are traced as part of their curves.
