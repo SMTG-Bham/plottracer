@@ -187,7 +187,9 @@ class _Box:
 def load_image(path: str | os.PathLike[str]) -> Image:
     """Read an image in colour, stretched to the full 0-255 range.
 
-    Transparent pixels are placed on a white background.
+    Transparent pixels are placed on a white background. An image without
+    transparency is turned upright as its EXIF orientation says, as viewers
+    show it.
 
     Args:
         path: The image file, in any format OpenCV reads.
@@ -198,9 +200,14 @@ def load_image(path: str | os.PathLike[str]) -> Image:
     Raises:
         ValueError: If the file cannot be read or has a single colour.
     """
-    image = cv2.imread(os.fspath(path), cv2.IMREAD_UNCHANGED)
+    name = os.fspath(path)
+    image = cv2.imread(name, cv2.IMREAD_UNCHANGED)
+    if image is not None and image.shape[2:] != (4,):
+        # IMREAD_UNCHANGED keeps the alpha channel but ignores the EXIF
+        # orientation, which other flags apply.
+        image = cv2.imread(name, cv2.IMREAD_ANYCOLOR | cv2.IMREAD_ANYDEPTH)
     if image is None:
-        msg = f"cannot read image {os.fspath(path)!r}"
+        msg = f"cannot read image {name!r}"
         raise ValueError(msg)
 
     pixels = image.astype(np.float64)
@@ -216,7 +223,7 @@ def load_image(path: str | os.PathLike[str]) -> Image:
             pixels = np.repeat(pixels[..., np.newaxis], 3, axis=2)
 
     if np.all(pixels == pixels[0, 0]):
-        msg = f"image {os.fspath(path)!r} has a single colour"
+        msg = f"image {name!r} has a single colour"
         raise ValueError(msg)
     low, high = pixels.min(), pixels.max()
     return np.round((pixels - low) * (255 / (high - low))).astype(np.uint8)

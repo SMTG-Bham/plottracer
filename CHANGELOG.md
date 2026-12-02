@@ -9,6 +9,9 @@
   A PDF was reported by its path alone.
 - Floating-point images with an alpha channel, such as 32-bit TIFFs, are put
   on white like 8- and 16-bit ones, instead of failing.
+- Images are turned upright as their EXIF orientation says, as viewers show
+  them, so phone photos and tagged scans are no longer read sideways. Images
+  with transparency are still read as stored.
 
 ## 0.2.0 (2026-11-26)
 

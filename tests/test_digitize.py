@@ -3,6 +3,7 @@
 import contextlib
 import itertools
 import re
+import struct
 import warnings
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -1354,6 +1355,39 @@ def test_load_image_puts_transparent_pixels_on_white(tmp_path: Path) -> None:
 
     assert np.all(loaded[5, :] == 0)
     assert np.all(np.delete(loaded, 5, axis=0) == 255)
+
+
+def _with_orientation(jpeg: bytes, orientation: int) -> bytes:
+    """Add an EXIF segment holding an orientation tag after a JPEG's first marker."""
+    entry = struct.pack("<HHIHH", 0x0112, 3, 1, orientation, 0)  # one SHORT
+    tiff = b"II*\x00" + struct.pack("<IH", 8, 1) + entry + struct.pack("<I", 0)
+    exif = b"Exif\x00\x00" + tiff
+    return jpeg[:2] + b"\xff\xe1" + struct.pack(">H", 2 + len(exif)) + exif + jpeg[2:]
+
+
+@pytest.mark.parametrize(
+    ("orientation", "stored", "shown"),
+    [
+        (3, cv2.ROTATE_180, cv2.ROTATE_180),
+        (6, cv2.ROTATE_90_COUNTERCLOCKWISE, cv2.ROTATE_90_CLOCKWISE),
+        (8, cv2.ROTATE_90_CLOCKWISE, cv2.ROTATE_90_COUNTERCLOCKWISE),
+    ],
+)
+def test_load_image_turns_images_upright_as_their_exif_orientation_says(
+    tmp_path: Path, orientation: int, stored: int, shown: int
+) -> None:
+    upright = cv2.imread(str(EXAMPLES / "spectrum.png"), cv2.IMREAD_COLOR)
+    assert upright is not None
+    _, jpeg = cv2.imencode(".jpg", cv2.rotate(upright, stored))
+    plain = tmp_path / "plain.jpg"
+    plain.write_bytes(jpeg.tobytes())
+    tagged = tmp_path / "tagged.jpg"
+    tagged.write_bytes(_with_orientation(jpeg.tobytes(), orientation))
+
+    loaded = load_image(tagged)
+
+    assert loaded.shape == upright.shape
+    assert np.array_equal(loaded, cv2.rotate(load_image(plain), shown))
 
 
 def test_load_image_puts_floating_point_images_with_alpha_on_white(
