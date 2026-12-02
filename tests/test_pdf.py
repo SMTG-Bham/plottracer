@@ -22,6 +22,9 @@ from plottracer import (
     trace_pdf_curves,
     trace_pdf_series,
 )
+from plottracer import pdf as pdf_module
+from plottracer.axes import Axes, _NoTicksError, _Text
+from plottracer.calibration import Calibration
 from plottracer.cli import main
 from plottracer.pdf_figures import _label
 
@@ -1099,3 +1102,58 @@ def test_one_caption_preserves_whole_page_and_can_select_raster_figure(
     assert selected.box != whole.box
     raw = load_pdf(file, box=selected.box)
     np.testing.assert_array_equal(curves(selected)[0], curves(raw)[0])
+
+
+def panels_of(
+    *frames: tuple[float, float, float, float],
+) -> list[tuple[str, Drawing, tuple[float, float, float, float]]]:
+    """Return panels with the given boxes, each a drawing of a word."""
+    word = (_Text("word", 0, 0, 20, 10),)
+    return [
+        (str(number), Drawing("figure.pdf", 1, frame, word, (), ()), frame)
+        for number, frame in enumerate(frames, 1)
+    ]
+
+
+def test_leaves_out_panels_whose_axes_cannot_be_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    read = Axes(
+        Calibration.from_ticks(((0, 0), (1, 1)), ((0, 0), (1, 1)), (0, 0)),
+        (),
+        (),
+        None,
+        None,
+    )
+    # The second plot lines up with the first along x, but even with its
+    # ticks it has no x-axis, and the third lines up with none.
+    answers = {0: read}
+
+    def read_pdf_axes(drawing: Drawing) -> Axes:
+        if drawing.box[1] == 0:
+            return answers[0]
+        raise _NoTicksError("x")
+
+    monkeypatch.setattr(pdf_module, "read_pdf_axes", read_pdf_axes)
+    panels = panels_of((0, 0, 100, 100), (0, 150, 100, 250), (300, 150, 400, 250))
+    with pytest.warns(UserWarning, match="left out the panel") as caught:
+        found = pdf_module.read_panel_axes(panels)
+
+    assert found == {0: read}
+    assert [str(warning.message) for warning in caught] == [
+        f"left out the panel {n} at {box}, as its axes cannot be read: found no "
+        "row of 3 or more numbers to read as x-axis ticks"
+        for n, box in (("2", "0,150,100,250"), ("3", "300,150,400,250"))
+    ]
+
+
+def test_needs_the_axes_of_a_panel(monkeypatch: pytest.MonkeyPatch) -> None:
+    def read_pdf_axes(_drawing: Drawing) -> Axes:
+        raise _NoTicksError("y")
+
+    monkeypatch.setattr(pdf_module, "read_pdf_axes", read_pdf_axes)
+    with (
+        pytest.warns(UserWarning, match="left out the panel"),
+        pytest.raises(ValueError, match="cannot read the axes of any of the 2 panels"),
+    ):
+        pdf_module.read_panel_axes(panels_of((0, 0, 100, 100), (200, 0, 300, 100)))

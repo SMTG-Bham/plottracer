@@ -7,6 +7,7 @@ import itertools
 import math
 import os
 import re
+import warnings
 from collections.abc import Callable, Collection, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
@@ -27,6 +28,7 @@ from .axes import (
     _lines,
     _lowest_row,
     _normal,
+    _NoTicksError,
     _number,
     _reading,
     _scales,
@@ -47,12 +49,16 @@ from .digitize import (
     Image,
     Series,
     Style,
+    _Box,
     _curve_colours,
+    ink_mask,
     remove_grid,
     trace_curves,
 )
 from .errorbars import ErrorBars
 from .masks import painted
+from .panels import _LINED_UP, _boxes, _in_order, _parts
+from .panels import _written as _digits
 
 type Box = pdf_figures.Box
 
@@ -1898,6 +1904,177 @@ def legend_panels(drawing: Drawing) -> list[tuple[str, Drawing]]:
             )
         )
     return panels
+
+
+def split_panels(
+    drawing: Drawing, image: Image, scale: float
+) -> list[tuple[str, Drawing, Box]]:
+    """Split a vector figure into its plots, found as in an image of it.
+
+    The plots' boxes, and the part of the figure that belongs to each, are
+    found in ``image``, the drawing's box drawn ``scale`` pixels to the
+    point, as ``read_panels`` finds them in an image, by axis lines that
+    meet. Each plot holds the text whose middle lies in its part, the paths
+    whose points lie there, by their mean, and the images that overlap it.
+    It is named by the label nearest the top of its box above it, such as
+    (a), or else by its number, in reading order.
+
+    Returns:
+        The name, drawing and box of each plot, in points, or none if the
+        figure holds one plot or none.
+    """
+    ink = ink_mask(image)
+    boxes = _in_order(_boxes(ink))
+    if len(boxes) <= 1:
+        return []
+    height = image.shape[0]
+    left, bottom = drawing.box[:2]
+
+    def page(box: _Box) -> Box:
+        return (
+            left + box.left / scale,
+            bottom + (height - box.bottom) / scale,
+            left + box.right / scale,
+            bottom + (height - box.top) / scale,
+        )
+
+    panels = []
+    for number, (box, part) in enumerate(
+        zip(boxes, _parts(ink > 0, boxes), strict=True), 1
+    ):
+        frame, area = page(box), page(part)
+        texts = tuple(t for t in drawing.texts if _holds(area, (t.x, t.y)))
+        label = min(
+            (
+                t
+                for t in texts
+                if re.fullmatch(r"\([a-zA-Z]\)", t.text) and t.y > frame[3]
+            ),
+            key=lambda t: abs(t.x - (frame[0] + frame[2]) / 2) + t.y - frame[3],
+            default=None,
+        )
+        paths = tuple(
+            path
+            for path in drawing.paths
+            if path.subpaths
+            and _holds(area, tuple(np.vstack(path.subpaths).mean(axis=0)))
+        )
+        pictures = tuple(p for p in drawing.pictures if _overlap(p.box, area))
+        panel = replace(drawing, box=area, texts=texts, paths=paths, pictures=pictures)
+        panels.append((label.text[1] if label else str(number), panel, frame))
+    return panels
+
+
+def read_panel_axes(panels: Sequence[tuple[str, Drawing, Box]]) -> dict[int, Axes]:
+    """Read the axes of each plot of a figure, as ``split_panels`` splits it.
+
+    An axis without tick labels, as plots sharing it often have, is taken
+    from the plot read nearest it that lines up with it along that axis, as
+    ``_read_sharing`` takes it, so the plots are read again while more are
+    read. A plot whose axes cannot be read otherwise is left out, with a
+    warning.
+
+    Returns:
+        The axes of each plot read, by its place in ``panels``.
+
+    Raises:
+        ValueError: If the axes of none of the plots can be read.
+    """
+    read: dict[int, Axes] = {}
+    errors: dict[int, ValueError] = {}
+    unread = list(range(len(panels)))
+    while unread:
+        errors = {}
+        for index in unread:
+            try:
+                read[index] = _read_sharing(index, panels, read)
+            except ValueError as error:
+                errors[index] = error
+        if len(errors) == len(unread):
+            break
+        unread = list(errors)
+    for index, problem in sorted(errors.items()):
+        name, _, frame = panels[index]
+        msg = (
+            f"left out the panel {name} at {_written(frame)}, as its axes cannot "
+            f"be read: {problem}"
+        )
+        warnings.warn(msg, stacklevel=2)
+    if not read:
+        msg = f"cannot read the axes of any of the {len(panels)} panels found"
+        raise ValueError(msg)
+    return read
+
+
+def _read_sharing(
+    index: int, panels: Sequence[tuple[str, Drawing, Box]], read: dict[int, Axes]
+) -> Axes:
+    """Read a plot's axes, taking an axis without tick labels from a plot sharing it.
+
+    The axis is taken from the plot read nearest it whose box lines up with
+    its own along that axis, within ``_LINED_UP`` of its size: the ticks of
+    that plot are placed as tick labels just beyond the plot's box, below it
+    for the x-axis and left of it for the y-axis, and read with its own, and
+    the axis takes that plot's title too.
+
+    Raises:
+        ValueError: If the axes cannot be read, as for ``read_pdf_axes``, or
+            an axis without tick labels is shared with no plot read.
+    """
+    _, drawing, frame = panels[index]
+    labels: list[_Text] = []
+    titles: dict[str, str | None] = {}
+    while True:
+        try:
+            axes = read_pdf_axes(replace(drawing, texts=(*drawing.texts, *labels)))
+        except _NoTicksError as error:
+            along = 0 if error.axis == "x" else 1
+            reach = _LINED_UP * (frame[along + 2] - frame[along])
+            lined_up = [
+                other
+                for other in read
+                if abs(panels[other][2][along] - frame[along]) <= reach
+                and abs(panels[other][2][along + 2] - frame[along + 2]) <= reach
+            ]
+            if not lined_up or error.axis in titles:
+                raise
+            donor = min(
+                lined_up,
+                key=lambda other: abs(panels[other][2][1 - along] - frame[1 - along]),
+            )
+            shared = read[donor]
+            texts = panels[donor][1].texts
+            size = float(np.median([text.top - text.bottom for text in texts]))
+            if error.axis == "x":
+                labels += [
+                    _Text(
+                        _digits(value),
+                        x - size / 2,
+                        frame[1] - size,
+                        x + size / 2,
+                        frame[1],
+                    )
+                    for x, value in shared.x_ticks
+                ]
+                titles["x"] = shared.x_title
+            else:
+                labels += [
+                    _Text(
+                        _digits(value),
+                        frame[0] - size,
+                        y - size / 2,
+                        frame[0],
+                        y + size / 2,
+                    )
+                    for y, value in shared.y_ticks
+                ]
+                titles["y"] = shared.y_title
+        else:
+            return replace(
+                axes,
+                x_title=titles.get("x", axes.x_title),
+                y_title=titles.get("y", axes.y_title),
+            )
 
 
 def pdf_references(

@@ -1527,7 +1527,8 @@ def _check_one_y_axis(
 
     Its tick labels would be a column of numbers beyond ``end``, the right end
     of the x-axis, aligned on the left, with values in line. A copy of the
-    left y-axis on the right, with the same values, is fine.
+    left y-axis on the right, with the same values, is fine. ``ink`` is None
+    for a drawing, which is read from its text, and the message says so.
 
     Raises:
         ValueError: If there is such an axis.
@@ -1547,9 +1548,12 @@ def _check_one_y_axis(
     heights = np.array([[0.0, label.y] for label in labels])
     left = calibration.to_data(heights)[:, 1]
     if not np.allclose(left, values, atol=_TICK_TOLERANCE * np.ptp(values)):
+        crop = (
+            "crop it out of the image" if ink is not None else "leave it out with --box"
+        )
         msg = (
             "the plot has a second y-axis, on the right, with other values than "
-            "the left's; crop it out of the image"
+            f"the left's; {crop}"
         )
         raise ValueError(msg)
 

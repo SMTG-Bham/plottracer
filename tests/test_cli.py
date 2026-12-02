@@ -1487,6 +1487,85 @@ def test_reads_turned_pages_as_shown(
 
 
 @pytest.mark.parametrize("suffix", ["pdf", "svg"])
+@pytest.mark.parametrize("layout", ["stacked", "side"])
+def test_reads_each_panel_of_a_drawing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], suffix: str, layout: str
+) -> None:
+    x = np.linspace(0, 10, 100)
+    second: Curve = (lambda x: 50 * np.cos(x)) if layout == "stacked" else np.square
+    if layout == "stacked":
+        figure = Figure(figsize=(5, 6))
+        upper, lower = figure.subplots(2, 1, sharex=True)
+        lower.set_xlabel("Time (s)")
+    else:
+        figure = Figure(figsize=(8, 3.5), layout="tight")
+        upper, lower = figure.subplots(1, 2)
+        upper.set_xlabel("Time (s)")
+        lower.set_xlabel("Energy (eV)")
+    upper.plot(x, np.sin(x))
+    lower.plot(x, second(x))
+    path = tmp_path / f"{layout}.{suffix}"
+    figure.savefig(path)
+    output = tmp_path / "out.csv"
+
+    assert main([str(path), "-o", str(output)]) == 0
+    assert "wrote" in capsys.readouterr().err
+    for name, truth in (("1", np.sin), ("2", second)):
+        data = np.loadtxt(tmp_path / f"out_{name}.csv", delimiter=",", skiprows=1)
+        span = np.ptp(truth(x))
+        np.testing.assert_allclose(data[:, 1], truth(data[:, 0]), atol=1e-5 * span)
+        assert np.ptp(data[:, 0]) > 9.9
+
+
+def test_reads_panels_of_a_drawing_that_share_axes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # As examples/shared.png: the inner plots have no tick labels of their
+    # own, and (b) takes its x-axis from (d) and its y-axis from (a).
+    x = np.linspace(0, 10, 2000)
+    curves: list[Curve] = [np.sin, np.cos, lambda x: x / 10, lambda x: 1 - x / 10]
+    figure = Figure(figsize=(8, 6), layout="constrained")
+    grid = figure.subplots(2, 2, sharex=True, sharey=True)
+    for axes, curve, label in zip(grid.flat, curves, "abcd", strict=True):
+        axes.plot(x, curve(x), color="black")
+        axes.set_title(f"({label})", loc="left")
+    grid[0, 0].set(xlim=(0, 10), ylim=(-1, 1))
+    for axes in grid[1]:
+        axes.set(xlabel="Time (s)")
+    for axes in grid[:, 0]:
+        axes.set(ylabel="Voltage (mV)")
+    path = tmp_path / "shared.pdf"
+    figure.savefig(path)
+    output = tmp_path / "out.csv"
+
+    assert main([str(path), "-o", str(output)]) == 0
+    capsys.readouterr()
+    for name, truth in zip("abcd", curves, strict=True):
+        with (tmp_path / f"out_{name}.csv").open() as file:
+            rows = list(csv.reader(file))
+        assert rows[0] == ["Time (s)", "Voltage (mV)"]
+        data = np.array(rows[1:], dtype=float)
+        np.testing.assert_allclose(data[:, 1], truth(data[:, 0]), atol=2e-5)
+
+
+def test_says_how_to_leave_out_a_second_y_axis_of_a_drawing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    x = np.linspace(0, 10, 100)
+    figure = Figure(figsize=(6.4, 4))
+    axes = figure.subplots()
+    axes.plot(x, np.sin(x))
+    axes.twinx().plot(x, 100 * np.cos(x), color="C1")
+    path = tmp_path / "twinx.pdf"
+    figure.savefig(path)
+
+    assert main([str(path)]) == 1
+    assert "with other values than the left's; leave it out with --box" in (
+        capsys.readouterr().err
+    )
+
+
+@pytest.mark.parametrize("suffix", ["pdf", "svg"])
 def test_reads_axis_offsets(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],

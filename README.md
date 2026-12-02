@@ -833,6 +833,12 @@ plottracer: panel b: y-axis "Voltage (mV)" with ticks at 0, 0.5, 1, 1.5, 2, 2.5,
 plottracer: wrote shared_a.csv, shared_b.csv, shared_c.csv, shared_d.csv
 ```
 
+A PDF, SVG, EPS, PS or AI figure of several plots is split into panels in
+the same way, found by their axis lines in a drawing of the page, and each
+panel is read exactly from its own text and paths, taking the axes it lacks
+from those beside it. A panel whose axes cannot be read is left out with a
+warning.
+
 An inset, a smaller plot drawn in a frame inside a plot's axes, as
 matplotlib's `inset_axes` draws one, is read as a panel of its own, with its
 own axes, while the plot's curves are traced with it painted out:
@@ -1712,11 +1718,11 @@ this size can still be misread, including axis titles.
   pixels of each other.
 - `--remove-grid` also removes straight horizontal or vertical stretches of
   curves that are 120 pixels or longer.
-- Panels are found by axis lines that meet, so a figure of plots without
-  them, or of plots whose axes touch, as plots sharing an axis can, is read
-  as one plot. Shared legends can identify matching series across panels.
-  Vector panels with distinct clipping regions and a shared legend can be read
-  together. Use `--box` to select other vector layouts.
+- Panels are found by axis lines that meet, in images and drawings alike, so
+  a figure of plots without them, or of plots whose axes touch, as plots
+  sharing an axis can, is read as one plot. Shared legends can identify
+  matching series across panels. Use `--box` to read one plot of a drawing
+  that is not split.
 - An inset needs a frame of four lines that
   stands clear of the axes' own frame: an inset in the corner of the axes,
   sharing two of their lines, is traced as part of the plot, and not read as

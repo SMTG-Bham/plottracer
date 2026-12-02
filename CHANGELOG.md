@@ -28,6 +28,12 @@
 - PDF pages turned by `/Rotate`, as landscape figures on portrait paper are,
   are read as viewers show them. Their axes were read swapped, without a
   warning.
+- PDF, SVG and PostScript figures of several plots are split into panels, as
+  images are, and each panel is read with its own axes, taking shared axes
+  from the panels beside it, into its own CSV. Stacked panels were read with
+  one panel's calibration, without a warning, and side-by-side panels were
+  refused for a second y-axis. That refusal now says to use `--box` for a
+  drawing, rather than to crop an image.
 
 ## 0.2.0 (2026-11-26)
 

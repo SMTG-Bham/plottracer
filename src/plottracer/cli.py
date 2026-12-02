@@ -56,9 +56,11 @@ from .pdf import (
     load_pdf,
     pdf_legend,
     pdf_references,
+    read_panel_axes,
     read_pdf_axes,
     remove_pdf_grid,
     render_pdf,
+    split_panels,
     trace_pdf_curves,
     trace_pdf_series,
 )
@@ -1099,11 +1101,15 @@ def _digitize_drawing(arguments: argparse.Namespace) -> list[_Table]:
             arguments.image, arguments.page or 1, arguments.box, figure=arguments.figure
         )
     entries = pdf_legend(drawing)
-    panels = (
-        legend_panels(drawing)
-        if entries and not arguments.points and not arguments.axes_from
-        else []
-    )
+    calibrated = arguments.points or arguments.axes_from
+    panels = legend_panels(drawing) if entries and not calibrated else []
+    read: dict[str, Axes] = {}
+    if not panels and not calibrated:
+        found = split_panels(drawing, _render(drawing), PREVIEW_SCALE)
+        with _warnings_printed("", arguments.record):
+            axes = read_panel_axes(found) if found else {}
+        panels = [(found[index][0], found[index][1]) for index in sorted(axes)]
+        read = {found[index][0]: axes[index] for index in axes}
     if arguments.record:
         arguments.record.box = drawing.box
         arguments.record.page = None if arguments.kind == "svg" else drawing.page
@@ -1113,6 +1119,7 @@ def _digitize_drawing(arguments: argparse.Namespace) -> list[_Table]:
     preview = _PagePreview()
     for name, panel in drawings:
         arguments.legend = legends.scoped(entries, panel.box)
+        arguments.panel_axes = read.get(name or "")
         view = replace(
             panel, masks=tuple(arguments.mask) + tuple(e.box for e in entries)
         )
@@ -1218,7 +1225,11 @@ def _vector_table(
     panel: str | None,
     preview: _PagePreview,
 ) -> _Table:
-    """Trace a vector panel and collect its preview in full-page coordinates."""
+    """Trace a vector panel and collect its preview in full-page coordinates.
+
+    The panel's axes are read, unless ``arguments.panel_axes`` holds them,
+    as it does those of the panels of a figure, which are read together.
+    """
     axes = None
     _check_positions(arguments.markers, whole.box, "-m position")
     if arguments.remove_grid:
@@ -1239,7 +1250,7 @@ def _vector_table(
         axes = (
             metadata.recorded_axes(arguments.axes_from, arguments.image)[0]
             if arguments.axes_from
-            else read_pdf_axes(drawing)
+            else arguments.panel_axes or read_pdf_axes(drawing)
         )
         calibration, positions, names = _read_axes(axes, panel)
     if arguments.classes:
