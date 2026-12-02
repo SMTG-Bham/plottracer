@@ -1737,11 +1737,14 @@ this size can still be misread, including axis titles.
   `-l`. So it must be in an SVG file, other than matplotlib's glyph outlines:
   glyphs that cairo draws, in `<use>` elements of targets whose ids start
   `glyph`, are left out.
-- In an SVG file, only presentation attributes and `style` attributes give
-  colours: `<style>` sheets are not read, so a file styled by classes, as
-  Adobe Illustrator writes one, is read with SVG's defaults, filled in
-  black. Filters, masks and patterns are not read, and a gradient is its
-  first colour. A clip path clips to the box around it, and a label that is
+- In an SVG file, colours come from presentation attributes, `<style>`
+  sheets and `style` attributes, in that order of precedence, from lowest.
+  Sheets are read for rules whose selectors join element names, classes and
+  ids with spaces or `>`, as Adobe Illustrator, Inkscape's optimised SVG and
+  R's svglite write them, such as `.st0`, `path.st0`, `#a` or
+  `.svglite path`; rules with other selectors, such as `:hover` or `[fill]`,
+  and at-rules such as `@media` are left out. Filters, masks and patterns
+  are not read, and a gradient is its first colour. A clip path clips to the box around it, and a label that is
   not anchored at its middle or end lies up to a few tenths of a font size
   from where it is drawn, as its characters' widths are estimated.
 - In a PDF file, lines that are straight along an axis are left out, as grid

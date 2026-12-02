@@ -10,7 +10,7 @@ import re
 import unicodedata
 import xml.etree.ElementTree as ET
 import zlib
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -52,6 +52,13 @@ _MAX_DRAWN = 10**6  # an SVG file may draw this many elements, through <use> ele
 _COMMENT = "#comment"  # the tag of an XML comment, as read
 _SVG = "http://www.w3.org/2000/svg"  # the namespaces of SVG's elements and attributes
 _XLINK = "http://www.w3.org/1999/xlink"
+_CSS_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
+_AT_RULE = re.compile(  # such as @import ...; or @media ... { rules }, left out
+    r"@[^{;]*(?:;|\{(?:[^{}]*\{[^{}]*\})*[^{}]*\})"
+)
+_RULE = re.compile(r"([^{}]+)\{([^{}]*)\}")  # selectors { declarations }
+_STEP = re.compile(r"\s*(>?)\s*([^\s>]+)")  # a compound selector, after any combinator
+_COMPOUND = re.compile(r"(\*|[A-Za-z][\w-]*)?((?:[.#][\w-]+)*)")  # path.st0, #a
 _POINTS = {  # points in each unit of length, a CSS pixel when none is given
     "": 0.75,
     "px": 0.75,
@@ -231,6 +238,43 @@ class _Span:
     holder: int | None
 
 
+@dataclass(frozen=True, slots=True)
+class _Step:
+    """A compound selector of a style sheet rule, such as ``path.st0``.
+
+    ``tag`` is the element's name, or None for any, ``classes`` the classes
+    it must have, and ``identity`` its id, or None for any. ``child`` is
+    whether it must be a child of the element the step before selects,
+    rather than only lie within it.
+    """
+
+    tag: str | None
+    classes: frozenset[str]
+    identity: str | None
+    child: bool
+
+    def selects(self, element: ET.Element) -> bool:
+        """Return whether the element is one this step selects, alone."""
+        return (
+            self.tag in {None, element.tag}
+            and self.classes <= set(element.get("class", "").split())
+            and self.identity in {None, element.get("id")}
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class _Rule:
+    """A rule of a style sheet, for one of its selectors.
+
+    ``steps`` are the compound selectors, from the outermost element in.
+    Rules apply in order of ``rank``: their specificity, then their order.
+    """
+
+    steps: tuple[_Step, ...]
+    rank: tuple[int, int, int, int]
+    declarations: dict[str, str]
+
+
 type _Letter = tuple[str, _Span, float, float, float]
 """A character of a text, its span, its x and y, and its width, in user units."""
 
@@ -250,9 +294,10 @@ def load_svg(path: str | os.PathLike[str], box: Box | None = None) -> Drawing:
     their points at each quarter turn of their ellipses. Each ``<use>`` of a
     shape is drawn as a form is in a PDF, with its origin at its x and y, as
     matplotlib places markers. Paths are shown in the boxes around their
-    clip paths, and colours are taken from presentation attributes and
-    ``style`` attributes, as elements inherit them, including currentColor,
-    while a gradient gives its first colour. Text is read from ``<text>``
+    clip paths, and colours are taken from presentation attributes, the
+    rules of ``<style>`` sheets that ``_rules`` reads, and ``style``
+    attributes, as elements inherit them, including currentColor, while a
+    gradient gives its first colour. Text is read from ``<text>``
     and ``<tspan>`` elements, placing each character as the PDF reader does,
     though as the file does not give its width, each is taken to be about
     0.6 of its font size wide; superscripts are raised by ``baseline-shift``
@@ -394,6 +439,7 @@ class _Reader:
         for element in root.iter():
             if identity := element.get("id"):
                 self.ids.setdefault(identity, element)
+        self.sheet = _styled(root, _rules(root))
         self.drawn = 0
         self.chars: list[_Char] = []
         self.texts: list[_Text] = []
@@ -433,7 +479,7 @@ class _Reader:
             ValueError: If the element lies more than ``_MAX_DEPTH`` deep, or
                 more than ``_MAX_DRAWN`` elements have been drawn.
         """
-        declared = _declared(element)
+        declared = _declared(element, self.sheet)
         if declared.get("display") == "none":
             return None
         self._count(state.depth)
@@ -585,7 +631,8 @@ class _Reader:
         if match := _URL.fullmatch(paint):
             target = self.ids.get(match[1])
             stop = None if target is None else next(target.iter("stop"), None)
-            first = "black" if stop is None else _declared(stop).get("stop-color")
+            declared = {} if stop is None else _declared(stop, self.sheet)
+            first = declared.get("stop-color", "black")
             paint = match[2] or first or "black"
         if paint.lower() == "currentcolor":
             paint = state.styles.get("color", "black")
@@ -714,7 +761,8 @@ class _Reader:
                 entered = self._entered(child, span.state)
                 if entered is not None:
                     raised = _shift(
-                        _declared(child).get("baseline-shift"), span.state.size
+                        _declared(child, self.sheet).get("baseline-shift"),
+                        span.state.size,
                     )
                     places = _places(child, entered)
                     spans.append(_Span(entered, places, span.rise + raised, index))
@@ -951,17 +999,113 @@ def _translation(x: float, y: float) -> npt.NDArray[np.float64]:
     return np.array([[1, 0, x], [0, 1, y], [0, 0, 1]], dtype=np.float64)
 
 
-def _declared(element: ET.Element) -> dict[str, str]:
-    """Return an element's attributes, with the properties its style declares.
+def _declared(
+    element: ET.Element, sheet: dict[ET.Element, dict[str, str]]
+) -> dict[str, str]:
+    """Return an element's attributes, with the properties its styles declare.
 
-    Declarations in the style attribute override presentation attributes.
+    The rules of the style sheets that select it, as ``sheet`` holds them,
+    override presentation attributes, and declarations in the style
+    attribute override both.
     """
-    declared = dict(element.attrib)
-    for declaration in element.get("style", "").split(";"):
+    return (
+        dict(element.attrib)
+        | sheet.get(element, {})
+        | _declarations(element.get("style", ""))
+    )
+
+
+def _declarations(text: str) -> dict[str, str]:
+    """Return the properties that CSS declarations, such as ``stroke: red``, set."""
+    declared = {}
+    for declaration in text.split(";"):
         key, _, value = declaration.partition(":")
         if value.strip():
             declared[key.strip().lower()] = value.replace("!important", "").strip()
     return declared
+
+
+def _rules(root: ET.Element) -> list[_Rule]:
+    """Return the rules of the CSS style sheets in an SVG file's ``<style>`` elements.
+
+    Only selectors of type, class and id selectors joined by descendant and
+    child combinators are read, such as ``.st0``, ``path.st0``, ``#a`` or
+    ``.svglite path``, as drawing programs write them. Other selectors, and
+    at-rules such as ``@media``, with the rules in them, are left out.
+    """
+    rules: list[_Rule] = []
+    for style in root.iter("style"):
+        if style.get("type", "text/css").strip().lower() != "text/css":
+            continue
+        sheet = _AT_RULE.sub("", _CSS_COMMENT.sub("", "".join(style.itertext())))
+        for selectors, body in _RULE.findall(sheet):
+            declarations = _declarations(body)
+            for selector in selectors.split(","):
+                if steps := _steps(selector.strip()):
+                    ids = sum(step.identity is not None for step in steps)
+                    classes = sum(len(step.classes) for step in steps)
+                    tags = sum(step.tag is not None for step in steps)
+                    rank = (ids, classes, tags, len(rules))
+                    rules.append(_Rule(steps, rank, declarations))
+    return sorted(rules, key=lambda rule: rule.rank)
+
+
+def _steps(selector: str) -> tuple[_Step, ...]:
+    """Return the compound selectors of a selector, or none if it is not read."""
+    found = list(_STEP.finditer(selector))
+    if "".join(match[0] for match in found) != selector:
+        return ()
+    steps = []
+    for match in found:
+        compound = _COMPOUND.fullmatch(match[2])
+        if compound is None:
+            return ()
+        tag = None if compound[1] in {None, "*"} else compound[1]
+        names = re.findall(r"([.#])([\w-]+)", compound[2])
+        classes = frozenset(name for kind, name in names if kind == ".")
+        identity = next((name for kind, name in names if kind == "#"), None)
+        steps.append(_Step(tag, classes, identity, bool(match[1])))
+    return () if not steps or steps[0].child else tuple(steps)
+
+
+def _styled(
+    root: ET.Element, rules: Sequence[_Rule]
+) -> dict[ET.Element, dict[str, str]]:
+    """Return the properties that style sheet rules declare for each element.
+
+    The rules are in the order they apply, so a later one's declarations
+    override an earlier one's.
+    """
+    styled: dict[ET.Element, dict[str, str]] = {}
+    if not rules:
+        return styled
+    stack: list[tuple[ET.Element, ...]] = [(root,)]
+    while stack:
+        chain = stack.pop()
+        declared: dict[str, str] = {}
+        for rule in rules:
+            if _selected(rule.steps, chain):
+                declared |= rule.declarations
+        if declared:
+            styled[chain[-1]] = declared
+        stack.extend((*chain, child) for child in chain[-1])
+    return styled
+
+
+def _selected(steps: Sequence[_Step], chain: Sequence[ET.Element]) -> bool:
+    """Return whether a selector selects the last of a chain of elements.
+
+    The chain runs from the root to the element, each holding the next.
+    """
+    *before, last = steps
+    if not last.selects(chain[-1]):
+        return False
+    if not before:
+        return True
+    holders = chain[:-1]
+    if last.child:
+        return bool(holders) and _selected(before, holders)
+    return any(_selected(before, holders[:end]) for end in range(len(holders), 0, -1))
 
 
 def _visible(state: _State) -> bool:

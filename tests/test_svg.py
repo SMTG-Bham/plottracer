@@ -2,6 +2,7 @@
 
 import base64
 import gzip
+import re
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -22,6 +23,7 @@ from plottracer import (
     trace_pdf_curves,
 )
 from plottracer import svg as svg_module
+from plottracer.cli import main
 from plottracer.svg import _plain
 
 type Curve = Callable[[npt.NDArray[np.float64]], npt.NDArray[np.float64]]
@@ -600,6 +602,111 @@ def test_reads_shapes(tmp_path: Path) -> None:
     np.testing.assert_allclose(polygon, [(0, 0), (10, 0), (10, 10)])
     assert found[6].closed == (True,)
     assert len(found[6].segments) == 3
+
+
+def test_reads_colours_from_style_sheets(tmp_path: Path) -> None:
+    square = 'd="M 0 0 h 10 v 10 h -10 z"'
+    sheet = """
+        /* a comment, { with braces } */
+        @import url(other.css);
+        @media print { .st0 { stroke: yellow } }
+        .st0, path.st1 { fill: none; stroke: #1f77b4 }
+        path.st1 { stroke: #ff7f0e !important }
+        .st2.st3 { fill: green }
+        #a { fill: red }
+        .st2 { fill: blue }
+        .layer > path.st4 { stroke: lime; fill: none }
+        g .st5 { stroke: teal; fill: none }
+        a > svg, path:hover, [fill], a + b, > path, path >, { stroke: pink }
+        *.st6 { stop-color: navy }
+    """
+    body = "".join(
+        [
+            f"<style>{sheet}</style>",
+            '<style type="text/xsl">path { fill: purple }</style>',
+            f'<path class="st0" {square}/>',  # by class
+            f'<path class="st1" {square} fill="red"/>',  # over the attribute
+            f'<path class="st1" {square} style="stroke: olive"/>',  # under style
+            f'<path class="st2 st3" id="a" {square}/>',  # the id outranks classes
+            f'<path class="st3 st2" {square}/>',  # two classes outrank one
+            f'<path class="st2" {square}/>',
+            f'<g class="layer"><path class="st4" {square}/></g>',  # a child
+            f'<g class="layer"><g><path class="st4" {square}/></g></g>',  # not one
+            f'<g><g><path class="st5" {square}/></g></g>',  # within a group
+            f'<path class="st5" {square}/>',  # but not
+            '<linearGradient id="g"><stop class="st6"/></linearGradient>',
+            f'<path {square} fill="url(#g)"/>',
+        ]
+    )
+
+    found = drawing(tmp_path, body).paths
+
+    painted = [(path.stroke, path.fill) for path in found]
+    assert painted == [
+        ((31, 119, 180), None),
+        ((255, 127, 14), None),
+        ((128, 128, 0), None),
+        (None, (255, 0, 0)),
+        (None, (0, 128, 0)),
+        (None, (0, 0, 255)),
+        ((0, 255, 0), None),
+        (None, (0, 0, 0)),
+        ((0, 128, 128), None),
+        (None, (0, 0, 0)),
+        (None, (0, 0, 128)),
+    ]
+
+
+def restyled(tmp_path: Path, name: str) -> Path:
+    """Write examples/series-text.svg styled by a style sheet, as exporters write it.
+
+    ``css`` moves the stroke colours into classes, as Adobe Illustrator and
+    Inkscape's optimised SVG do, and ``svglite`` moves ``fill: none`` into
+    rules for the shapes in a classed root, as R's svglite does.
+    """
+    text = (EXAMPLES / "series-text.svg").read_text()
+    if name == "css":
+        colours = sorted(set(re.findall(r"stroke: ?(#[0-9a-f]{6})", text)))
+        for number, colour in enumerate(colours):
+            text = re.sub(
+                r'style="([^"]*?)stroke: ?' + colour + ";?",
+                rf'class="st{number}" style="\1',
+                text,
+            )
+        sheet = "".join(f".st{n}{{stroke:{c}}}" for n, c in enumerate(colours))
+    else:
+
+        def restyle(match: re.Match[str]) -> str:
+            style = match[1]
+            if "fill: none" in style:
+                style = re.sub(r"fill: none;? ?", "", style)
+            elif "stroke" not in style:
+                style += "; stroke: none"
+            return f'style="{style}"'
+
+        text = re.sub(r'style="([^"]*)"', restyle, text)
+        text = text.replace("<svg ", '<svg class="svglite" ', 1)
+        shapes = ("line", "polyline", "polygon", "path", "rect", "circle")
+        selectors = ", ".join(f".svglite {shape}" for shape in shapes)
+        sheet = (
+            f"<![CDATA[ {selectors} {{ fill: none; stroke: #000000; "
+            "stroke-linecap: round; stroke-linejoin: round; }} "
+            ".svglite text { white-space: pre; } ]]>"
+        )
+    path = tmp_path / f"{name}.svg"
+    path.write_text(text.replace("<defs>", f"<defs><style>{sheet}</style>", 1))
+    return path
+
+
+@pytest.mark.parametrize("name", ["css", "svglite"])
+def test_reads_files_styled_by_style_sheets(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str
+) -> None:
+    assert main([str(EXAMPLES / "series-text.svg"), "-n", "4"]) == 0
+    expected = capsys.readouterr()
+
+    assert main([str(restyled(tmp_path, name)), "-n", "4"]) == 0
+    assert capsys.readouterr() == expected
 
 
 def test_reads_colours_and_how_elements_inherit_them(tmp_path: Path) -> None:
