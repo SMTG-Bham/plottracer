@@ -2,12 +2,14 @@
 
 import math
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 import numpy.typing as npt
 import pypdfium2
 import pytest
+from matplotlib.figure import Figure
 
 from plottracer import (
     Drawing,
@@ -26,6 +28,7 @@ from plottracer import pdf as pdf_module
 from plottracer.axes import Axes, _NoTicksError, _Text
 from plottracer.calibration import Calibration
 from plottracer.cli import main
+from plottracer.pdf import _Char, _joined, _runs
 from plottracer.pdf_figures import _label
 
 type Curve = Callable[[npt.NDArray[np.float64]], npt.NDArray[np.float64]]
@@ -1157,3 +1160,31 @@ def test_needs_the_axes_of_a_panel(monkeypatch: pytest.MonkeyPatch) -> None:
         pytest.raises(ValueError, match="cannot read the axes of any of the 2 panels"),
     ):
         pdf_module.read_panel_axes(panels_of((0, 0, 100, 100), (200, 0, 300, 100)))
+
+
+def test_joins_the_letters_of_a_ligature() -> None:
+    def char(text: str, x: float, advance: float | None) -> _Char:
+        box = (x, 100.0, x + (advance or 4), 108.0)
+        return _Char(text, box, (x, 100), 10, 0 if advance else 30, advance)
+
+    for advance in (6.3, None):  # text across, and slanted
+        # PDFium places the i of the ligature fi where its f starts, in its box.
+        f, r = char("f", 50, advance), char("r", 56.3, advance and 4.1)
+        chars = [f, replace(f, text="i"), r, char("x", 75, advance)]
+
+        assert [_joined(run).text for run in _runs(chars)] == ["fir", "x"]
+
+
+def test_reads_titles_and_labels_with_ligatures(tmp_path: Path) -> None:
+    figure = Figure(figsize=(6.4, 4))
+    axes = figure.subplots()
+    axes.plot([0, 10], [0, 1], label="fitted flux")
+    axes.set(xlabel="Coefficient", ylabel="Office affinity")
+    axes.legend()
+    figure.savefig(tmp_path / "plot.pdf")  # matplotlib 3.11 draws ff, fi and fl
+
+    drawing = load_pdf(tmp_path / "plot.pdf")
+    read = read_pdf_axes(drawing)
+
+    assert (read.x_title, read.y_title) == ("Coefficient", "Office affinity")
+    assert "fitted flux" in [text.text for text in drawing.texts]

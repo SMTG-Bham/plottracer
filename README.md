@@ -1839,7 +1839,9 @@ With a PDF file, steps 1 to 10 give way to these:
    the characters, paths and images that the page draws, each with the matrix
    that places it on the page, through any forms that hold it. Characters
    along a line less than 0.6 of their font size apart make a text, with a
-   space where they lie 0.2 of it apart or more. Characters at most 0.85 the
+   space where they lie 0.2 of it apart or more, and so do the letters of a
+   ligature, such as fi, which PDFium places where its first letter starts,
+   in the same box. Characters at most 0.85 the
    size of their line's largest, and 0.15 of its size or more above or below
    it, are superscripts or subscripts.
 2. The tick labels and titles are read from the texts as they are from those

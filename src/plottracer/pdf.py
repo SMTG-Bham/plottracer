@@ -1362,8 +1362,10 @@ def _next_to(run: Sequence[_Char], char: _Char) -> bool:
 
     It does if it runs the same way as the last, starts less than ``_GAP``
     font sizes from where the last ends, or, in slanted text, after its start
-    and within that of a font size beyond it, and lies within ``_BASELINE``
-    of the line's font size of its line, which superscripts do.
+    and within that of a font size beyond it, or where the last starts, in
+    the same box, as PDFium places the later letters of a ligature such as
+    fi; and lies within ``_BASELINE`` of the line's font size of its line,
+    which superscripts do.
     """
     last, base = run[-1], _base(run)
     if abs((char.angle - last.angle + 180) % 360 - 180) >= _TURNED:
@@ -1375,8 +1377,9 @@ def _next_to(run: Sequence[_Char], char: _Char) -> bool:
         near = 0 < step < (1 + _GAP) * size
     else:
         near = abs(step - last.advance) < _GAP * size
+    ligature = char.origin == last.origin and char.box == last.box
     rise = float(np.dot(char.origin, up) - np.dot(base.origin, up))
-    return near and abs(rise) < _BASELINE * base.size
+    return (near or ligature) and abs(rise) < _BASELINE * base.size
 
 
 def _joined(run: Sequence[_Char]) -> _Text:

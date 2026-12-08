@@ -72,6 +72,10 @@
   options. `find_area_colours`, `trace_bars` and `trace_areas`, and their PDF
   counterparts, do the same in Python, and `Series` has the `bounds` of bars
   and areas.
+- Text in PDF files drawn with ligatures, such as fi and ff, as matplotlib
+  3.11 draws them, is read as written. Words were split at each ligature, so
+  axis titles read as `Coef f icient`, and legend labels lost their series'
+  names.
 
 ## 0.2.0 (2026-11-26)
 
