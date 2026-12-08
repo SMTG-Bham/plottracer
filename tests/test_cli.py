@@ -2136,35 +2136,99 @@ def test_reads_axis_offsets(
 
 
 @pytest.mark.parametrize("suffix", ["pdf", "svg"])
-@pytest.mark.parametrize(
-    ("side", "message"),
-    [
-        ("right", "the y-axis tick labels lie right of the plot"),
-        ("top", "the x-axis tick labels lie above the plot"),
-    ],
-)
-def test_refuses_tick_labels_on_the_right_or_top(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-    suffix: str,
-    side: str,
-    message: str,
+def test_refuses_tick_labels_on_top(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], suffix: str
 ) -> None:
     x = np.linspace(0, 10, 200)
     figure = Figure(figsize=(6.4, 4))
     axes = figure.subplots()
     axes.plot(x, np.sin(x) + 1.5)
-    if side == "right":
-        axes.yaxis.tick_right()
-    else:
-        axes.xaxis.tick_top()
-    path = tmp_path / f"{side}.{suffix}"
+    axes.xaxis.tick_top()
+    path = tmp_path / f"top.{suffix}"
     figure.savefig(path)
 
     assert main([str(path)]) == 1
     captured = capsys.readouterr()
     assert not captured.out
-    assert message in captured.err
+    assert "the x-axis tick labels lie above the plot" in captured.err
+
+
+@pytest.mark.parametrize("suffix", ["pdf", "svg"])
+@pytest.mark.parametrize("framed", [True, False])
+def test_reads_tick_labels_only_on_the_right_of_a_drawing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], suffix: str, framed: bool
+) -> None:
+    x = np.linspace(0, 10, 200)
+    figure = Figure(figsize=(6.4, 4))
+    figure.subplots_adjust(right=0.85)
+    axes = figure.subplots()
+    axes.plot(x, 1e5 * left_curve(x))
+    axes.yaxis.tick_right()
+    axes.yaxis.set_label_position("right")
+    axes.set_ylabel("Signal (V)")
+    # A positive exponent, as matplotlib 3.10 writes minus signs into PDF
+    # files that PDFium extracts no text for.
+    axes.ticklabel_format(axis="y", style="sci", scilimits=(0, 0))
+    if not framed:  # no axis lines, but tick marks
+        for spine in axes.spines.values():
+            spine.set_visible(False)
+    path = tmp_path / f"yright.{suffix}"
+    figure.savefig(path)
+
+    assert main([str(path)]) == 0
+
+    output = capsys.readouterr()
+    assert 'y-axis "Signal (V)" with ticks at 50000, 75000, ' in output.err
+    header, *rows = csv.reader(output.out.splitlines())
+    assert header == ["x", "Signal (V)"]
+    data = np.array(rows, dtype=float)
+    # All of the curve, not just the part right of the labels' column.
+    assert data[:, 0].min() == pytest.approx(0, abs=1e-6)
+    assert data[:, 0].max() == pytest.approx(10)
+    np.testing.assert_allclose(data[:, 1], 1e5 * left_curve(data[:, 0]), rtol=2e-5)
+
+
+def test_reads_tick_labels_only_on_the_right_of_an_image(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    x = np.linspace(0, 10, 200)
+    figure = Figure(figsize=(6.4, 4))
+    axes = figure.subplots()
+    axes.plot(x, left_curve(x))
+    axes.yaxis.tick_right()
+    path = tmp_path / "yright.png"
+    figure.savefig(path, dpi=100)
+
+    assert main([str(path)]) == 0
+
+    output = capsys.readouterr()
+    assert "y-axis with ticks at 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5" in (
+        output.err
+    )
+    data = np.array(list(csv.reader(output.out.splitlines()))[1:], dtype=float)
+    assert data[:, 0].min() < 0.05
+    assert data[:, 0].max() > 9.95
+    # Within the curve's x range, as the line's round ends reach beyond.
+    inside = data[(data[:, 0] >= 0) & (data[:, 0] <= 10)]
+    assert np.abs(inside[:, 1] - left_curve(inside[:, 0])).max() < 0.01 * 2
+
+
+@pytest.mark.parametrize("suffix", ["pdf", "svg"])
+def test_does_not_read_a_colour_bar_as_a_y_axis(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], suffix: str
+) -> None:
+    figure = Figure(figsize=(6.4, 4))
+    axes = figure.subplots()
+    shown = axes.imshow(np.arange(25.0).reshape(5, 5), extent=(0, 10, 0, 10))
+    figure.colorbar(shown)
+    axes.tick_params(axis="y", labelleft=False)
+    path = tmp_path / f"bar.{suffix}"
+    figure.savefig(path)
+
+    assert main([str(path)]) == 1
+    assert "found no column of 3 or more numbers to read as y-axis ticks" in (
+        capsys.readouterr().err
+    )
 
 
 @pytest.mark.parametrize(

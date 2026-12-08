@@ -4,7 +4,7 @@ import dataclasses
 import math
 import os
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -1444,12 +1444,13 @@ def framed_plot() -> Image:
     return image
 
 
-def test_reads_a_second_y_axis_at_its_line_and_tick_marks(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("second", [True, False])
+def test_reads_a_y_axis_on_the_right_at_its_line_and_tick_marks(
+    monkeypatch: pytest.MonkeyPatch, second: bool
 ) -> None:
     labels = [
         *x_labels(["0", "1", "2"]),
-        *y_labels(["0", "1", "2"]),
+        *(y_labels(["0", "1", "2"]) if second else []),
         *right_labels(["1", "2", "3"]),
         text("1e-3", 330, 230),  # its scale factor, which ends at its line
         text("Current (A)", 395, 140, width=10),  # its title, written upwards
@@ -1465,10 +1466,12 @@ def test_reads_a_second_y_axis_at_its_line_and_tick_marks(
 
     monkeypatch.setattr(axes, "_read_upwards", read_upwards)
 
-    right = read_axes(framed_plot()).right
+    found = read_axes(framed_plot())
 
+    # As a second y-axis, or the only one, whose plot starts on the left.
+    right = found.right if second else found
     assert right is not None
-    assert right.calibration.origin == (350.5, 59.5)
+    assert right.calibration.origin == ((350.5 if second else 60.5), 59.5)
     # The marks lie a pixel off the middles, but within the slack of 2.
     assert right.y_ticks == ((80.0, 0.001), (140.0, 0.002), (200.0, 0.003))
     assert right.y_title == "Current (A)"
@@ -1515,13 +1518,52 @@ def test_marks_a_y_axis_by_the_colour_of_its_title_or_line(
     assert read_axes(image).y_colour == (44, 160, 44)
 
 
-def test_refuses_y_axis_tick_labels_only_on_the_right(
+def test_reads_y_axis_tick_labels_only_on_the_right(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    labels = [*x_labels(["0", "1", "2"]), *right_labels(["0", "1", "2"])]
+    labels = [*x_labels(["0", "1", "2"]), *right_labels(["0", "10", "20"])]
+    monkeypatch.setattr(axes, "_read_text", lambda _image: labels)
 
-    with pytest.raises(ValueError, match="y-axis tick labels lie right of the plot"):
-        read(monkeypatch, labels)
+    found = read_axes(short_plot())
+
+    # The plot starts where the x-axis line does, at the y-axis line on the
+    # left, not at the labels.
+    assert found.calibration.origin == (60.5, 59.5)
+    assert found.x_ticks == ((80.0, 0.0), (160.0, 1.0), (240.0, 2.0))
+    assert found.y_ticks == ((80.0, 0.0), (140.0, 10.0), (200.0, 20.0))
+    assert found.right is None
+    np.testing.assert_allclose(found.calibration.to_data([(200, 110)]), [(1.5, 5)])
+
+
+def test_reads_y_axis_tick_labels_only_on_the_right_without_axis_lines(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    labels = [*x_labels(["0", "1", "2"]), *right_labels(["0", "10", "20"])]
+
+    found = read(monkeypatch, labels, lines=False)
+
+    # Half a tick spacing before the first x-axis tick, and above the x-axis
+    # labels and their tick marks, as without a y-axis line on the left.
+    assert found.calibration.origin[0] == 40
+    assert found.calibration.origin[1] == pytest.approx(52 + 0.6 * 14)
+    assert [value for _, value in found.y_ticks] == [0, 10, 20]
+
+
+@pytest.mark.parametrize(
+    ("image", "left"),
+    [
+        (short_plot, 380),  # beyond the bar of a colour bar
+        (plot, 360),  # inside the plot, as the x-axis line runs past them
+    ],
+)
+def test_reads_no_y_axis_from_numbers_on_the_right_that_are_not_its(
+    monkeypatch: pytest.MonkeyPatch, image: Callable[[], Image], left: float
+) -> None:
+    labels = [*x_labels(["0", "1", "2"]), *right_labels(["0", "10", "20"], left)]
+    monkeypatch.setattr(axes, "_read_text", lambda _image: labels)
+
+    with pytest.raises(ValueError, match="no column of 3 or more numbers"):
+        read_axes(image())
 
 
 def test_refuses_x_axis_tick_labels_on_top(monkeypatch: pytest.MonkeyPatch) -> None:

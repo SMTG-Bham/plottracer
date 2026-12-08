@@ -36,6 +36,7 @@ from .axes import (
     _number,
     _reading,
     _right_column,
+    _right_of,
     _right_scale,
     _scales,
     _scaling,
@@ -46,6 +47,7 @@ from .axes import (
     _without_second_lines,
     _x_title,
     _y_column,
+    _YAxis,
 )
 from .calibration import Calibration, Point
 from .digitize import (
@@ -463,7 +465,9 @@ def read_pdf_axes(drawing: Drawing) -> Axes:
     along its lines, as written.
 
     A second y-axis, on the right, with other values than the left's, is
-    read as axes of its own, as ``_right_axes`` reads it. The colour that
+    read as axes of its own, as ``_right_axes`` reads it. If the only column
+    of y-axis tick labels lies right of the plot, the y-axis is read there,
+    as ``_read_right`` reads it. The colour that
     marks each y-axis, if any, is that of most of its tick labels, or else
     of its title, or else of its axis line, as the file gives them.
 
@@ -475,9 +479,9 @@ def read_pdf_axes(drawing: Drawing) -> Axes:
         are in points from the bottom-left corner of the page.
 
     Raises:
-        ValueError: If an axis has too few tick labels in line, or has them
-            on the far side of the plot, or text where its offset would be
-            that does not read as one.
+        ValueError: If an axis has too few tick labels in line, the x-axis
+            has them above the plot, or text where its offset would be does
+            not read as one.
     """
     texts = list(drawing.texts)
     if _decimal_comma(texts):
@@ -487,8 +491,11 @@ def read_pdf_axes(drawing: Drawing) -> Axes:
     above = [text for text in numbers if text.y > max(t.top for t in x_row)]
     y_column = _y_column(numbers, above, x_row)
     height = float(np.median([text.top - text.bottom for text in y_column]))
-    x_labels, x_values, x_log = _in_line(x_row, lambda t: t.x, "x", None, height)
-    y_labels, y_values, y_log = _in_line(y_column, lambda t: t.y, "y", None, height)
+    x_read = _in_line(x_row, lambda t: t.x, "x", None, height)
+    y_read = _in_line(y_column, lambda t: t.y, "y", None, height)
+    if _right_of(y_column, x_row):
+        return _read_right(drawing, texts, x_read, y_read, height)
+    (x_labels, x_values, x_log), (y_labels, y_values, y_log) = x_read, y_read
 
     lines = np.vstack(
         [np.empty((0, 4)), *(path.segments for path in drawing.paths if path.stroke)]
@@ -524,8 +531,8 @@ def read_pdf_axes(drawing: Drawing) -> Axes:
         every, origin, x_labels, y_labels
     )
     words = [word for word in every if not _scaling(word)]
-    end = x_axis[1] if x_axis else max(t.right for t in x_labels)
-    top = y_axis[1] if y_axis else max(t.top for t in y_labels)
+    end = x_axis[2] if x_axis else max(t.right for t in x_labels)
+    top = y_axis[2] if y_axis else max(t.top for t in y_labels)
     x_span = (origin[0], max(end, x_labels[-1].right))
     y_span = (origin[1], max(top, y_labels[-1].top))
     x_title, x_factor = _factor(_x_title(words, x_labels, x_span))
@@ -574,17 +581,55 @@ def _right_axes(
 
     Its tick labels, their values and whether it is logarithmic are
     ``column``, as ``_right_column`` finds them, and its other texts are
-    among ``words``. It is read as the left y-axis is, but on the far side
-    of its labels: its line is the rightmost vertical line left of them that
-    runs along their span, as far as just short of the last x-axis tick, or
-    else lies just beyond them; its ticks lie at the tick marks that reach
-    to within ``_MARK_REACH`` label heights of the line, ``height`` being
-    the usual height of a label; its scale factor or offset is the one
-    ``_right_scale`` finds; and its title is the text right of its labels,
-    as ``_y_title`` reads it. It shares the x-axis of ``axes``, and its
-    colour is found as theirs is.
+    among ``words``; it is read as ``_right_y`` reads it, ``height`` being
+    the usual height of a label. It shares the x-axis of ``axes``, and its
+    origin lies where its line meets the x-axis.
     """
-    labels, values, log = column
+    bottom = axes.calibration.origin[1]
+    frame = (axes.x_ticks[-1][0], bottom)
+    right = _right_y(drawing, column, words, frame, height)
+    calibration = Calibration.from_ticks(
+        axes.x_ticks,
+        right.ticks,
+        (right.line, bottom),
+        x_log=axes.calibration.x_log,
+        y_log=column[2],
+    )
+    return Axes(
+        calibration,
+        axes.x_ticks,
+        right.ticks,
+        axes.x_title,
+        right.title,
+        axes.x_offset,
+        right.offset,
+        y_colour=right.colour,
+    )
+
+
+def _right_y(
+    drawing: Drawing,
+    column: tuple[list[_Text], list[float], bool],
+    words: Sequence[_Text],
+    frame: Point,
+    height: float,
+) -> _YAxis:
+    """Read a y-axis on the right of a plot on a page.
+
+    Its tick labels, their values and whether it is logarithmic are
+    ``column``, and its other texts are among ``words``. ``frame`` holds
+    the position of the last x-axis tick and the height of the x-axis, and
+    ``height`` is the usual height of a label. It is read as the left
+    y-axis is, but on the far side of its labels: its line is the rightmost
+    vertical line left of them that runs along their span, as far as just
+    short of the last x-axis tick, or else lies just beyond them; its ticks
+    lie at the tick marks that reach to within ``_MARK_REACH`` label heights
+    of the line; its scale factor or offset is the one ``_right_scale``
+    finds; and its title is the text right of its labels, as ``_y_title``
+    reads it. Its colour is found as the left y-axis's is.
+    """
+    labels, values, _ = column
+    last, bottom = frame
     lines = np.vstack(
         [np.empty((0, 4)), *(path.segments for path in drawing.paths if path.stroke)]
     )
@@ -592,11 +637,10 @@ def _right_axes(
     # left y-axis does once swapped, with its labels above it.
     mirrored = lines[:, [1, 0, 3, 2]] * np.array([1, -1, 1, -1])
     # Its line lies beyond the last x-axis tick, so the left one is not it.
-    beyond = np.maximum(lines[:, 0], lines[:, 2]) >= axes.x_ticks[-1][0] - _AXIS_REACH
+    beyond = np.maximum(lines[:, 0], lines[:, 2]) >= last - _AXIS_REACH
     found = _axis_line(mirrored[beyond], [(t.y, -t.left) for t in labels])
     if found is None:
-        edges = [-label.left for label in labels]
-        line = -_beyond(edges, -axes.x_ticks[-1][0], height)
+        line = -_beyond([-label.left for label in labels], -last, height)
     else:
         line = -found[0]
     anchors = [
@@ -607,33 +651,90 @@ def _right_axes(
     positions = _ticks(mirrored, -line, anchors, height)
     scale, offset = _right_scale(words, labels, line)
     words = [word for word in words if not _scaling(word)]
-    top = max(found[1], labels[-1].top) if found else labels[-1].top
-    span = (axes.calibration.origin[1], top)
+    top = max(found[2], labels[-1].top) if found else labels[-1].top
+    span = (bottom, top)
     title, factor = _factor(_y_title(words, labels, span, right=True))
     ticks = tuple(
         (float(position), (value * scale + offset) * factor)
         for position, value in zip(positions, values, strict=True)
     )
-    calibration = Calibration.from_ticks(
-        axes.x_ticks,
-        ticks,
-        (line, axes.calibration.origin[1]),
-        x_log=axes.calibration.x_log,
-        y_log=log,
+    colour = _marking(
+        _text_colour(labels),
+        _text_colour(_beside(words, labels, span, right=True)),
+        _line_colour(drawing, line, labels),
+    )
+    return _YAxis(line, ticks, title, offset * factor, colour)
+
+
+def _read_right(
+    drawing: Drawing,
+    texts: Sequence[_Text],
+    x_read: tuple[list[_Text], list[float], bool],
+    y_read: tuple[list[_Text], list[float], bool],
+    height: float,
+) -> Axes:
+    """Read the axes of a plot on a page whose y-axis tick labels lie right of it.
+
+    The x-axis's tick labels, their values and whether it is logarithmic
+    are ``x_read``, the y-axis's ``y_read``, and ``height`` is the usual
+    height of a label. The x-axis is read as ``read_pdf_axes`` reads it,
+    and the y-axis as ``_right_y`` reads a second y-axis. As the y-axis line
+    lies on the right, the plot starts where the x-axis line starts, on the
+    left, or, without one, half a tick spacing before the first x-axis tick,
+    and the axes' origin lies there. The y-axis tick labels must start
+    beyond the right end of the x-axis line, and within ``_RIGHT_REACH``
+    label heights of it, as ``_right_column`` finds a second y-axis's: a
+    colour bar's lie further out, beyond the bar.
+
+    Raises:
+        _NoTicksError: If the labels do not lie there, so are no y-axis's.
+    """
+    x_labels, x_values, x_log = x_read
+    y_labels = y_read[0]
+    lines = np.vstack(
+        [np.empty((0, 4)), *(path.segments for path in drawing.paths if path.stroke)]
+    )
+    x_axis = _axis_line(lines, [(t.x, t.top) for t in x_labels])
+    if x_axis is None:
+        spacing = float(np.median(np.diff([t.x for t in x_labels])))
+        bottom = _beyond([t.top for t in x_labels], y_labels[0].y, height)
+        origin = (x_labels[0].x - spacing / 2, bottom)
+        end, reach = max(t.right for t in x_labels), math.inf
+    else:
+        origin = (x_axis[1], x_axis[0])
+        end, reach = x_axis[2], x_axis[2] + _RIGHT_REACH * height
+    if not end < min(label.left for label in y_labels) <= reach:
+        raise _NoTicksError("y")
+    x_ends = [
+        [t.x for t in x_labels],
+        [t.left for t in x_labels],
+        [t.right for t in x_labels],
+    ]
+    x_positions = _ticks(lines, origin[1], x_ends, height)
+    every = _without_second_lines(
+        [text for text in texts if text not in {*x_labels, *y_labels}], x_labels
+    )
+    (x_scale, x_offset), _ = _scales(every, origin, x_labels, y_labels)
+    frame = (float(x_positions[-1]), origin[1])
+    right = _right_y(drawing, y_read, every, frame, height)
+    words = [word for word in every if not _scaling(word)]
+    x_span = (origin[0], max(end, x_labels[-1].right))
+    x_title, x_factor = _factor(_x_title(words, x_labels, x_span))
+    x_ticks = tuple(
+        (float(position), (value * x_scale + x_offset) * x_factor)
+        for position, value in zip(x_positions, x_values, strict=True)
     )
     return Axes(
-        calibration,
-        axes.x_ticks,
-        ticks,
-        axes.x_title,
-        title,
-        axes.x_offset,
-        offset * factor,
-        y_colour=_marking(
-            _text_colour(labels),
-            _text_colour(_beside(words, labels, span, right=True)),
-            _line_colour(drawing, line, labels),
+        Calibration.from_ticks(
+            x_ticks, right.ticks, origin, x_log=x_log, y_log=y_read[2]
         ),
+        x_ticks,
+        right.ticks,
+        x_title,
+        right.title,
+        x_offset * x_factor,
+        right.offset,
+        y_colour=right.colour,
     )
 
 
@@ -1503,15 +1604,17 @@ def _clip(handle: Any, outer: npt.NDArray[np.float64], area: Box) -> Box | None:
     return _overlap(*boxes)
 
 
-def _axis_line(lines: npt.NDArray[np.float64], labels: Sequence[Point]) -> Point | None:
-    """Return where an axis line lies across its axis, and where it ends along it.
+def _axis_line(
+    lines: npt.NDArray[np.float64], labels: Sequence[Point]
+) -> tuple[float, float, float] | None:
+    """Return where an axis line lies across its axis, and where it runs along it.
 
     With the axis along x, as the x-axis is and the y-axis is once x and y
     are swapped, the line is the lowest straight horizontal one at or above
     the median inner edge of the labels, which are given as their positions
     along the axis and their inner edges, that runs along ``_LINE_COVER`` of
-    the labels' span. It ends at its right. An axis without such a line gives
-    None.
+    the labels' span. It starts at its left and ends at its right. An axis
+    without such a line gives None.
     """
     first, last = labels[0][0], labels[-1][0]
     edge = float(np.median([inner for _, inner in labels]))
@@ -1525,7 +1628,7 @@ def _axis_line(lines: npt.NDArray[np.float64], labels: Sequence[Point]) -> Point
     if not len(found):
         return None
     lowest = found[np.argmin(flat[found, 1])]
-    return float(flat[lowest, 1]), float(ends[lowest])
+    return float(flat[lowest, 1]), float(starts[lowest]), float(ends[lowest])
 
 
 def _ticks(

@@ -757,6 +757,16 @@ work as before.
 - A second y-axis on the right, with other values than the left one, is
   read too, and each curve is written in the units of its own axis; see
   [Two y-axes](#two-y-axes).
+- A plot whose only y-axis tick labels lie on the right, as matplotlib's
+  `tick_right` draws them, is read with them: the y-axis is read as a second
+  y-axis is, at its tick marks right of its axis line, with its title right
+  of its labels and a scale factor such as `1e5` above them. The curves are
+  traced from where the x-axis line starts, on the left, or, without axis
+  lines, from half a tick spacing before the first x-axis tick. The labels
+  must start beyond the right end of the x-axis line, within two label
+  heights of it: the labels of a colour bar beside a plot without y-axis
+  labels lie further out and are not read as its y-axis, so plottracer
+  stops with `found no column of 3 or more numbers to read as y-axis ticks`.
 - The titles are the nearest text below the x-axis tick labels and left of the
   y-axis ones, centred anywhere along their axes, so a title aligned with
   either end of its axis is read too. A title can run over several lines, as a
@@ -1965,11 +1975,11 @@ this size can still be misread, including axis titles.
 - The axes must be horizontal and vertical, or turned alike by up to 10°, as
   in a scan, which plottracer levels (see [Turned images](#turned-images)),
   with linear or logarithmic scales, though either may be reversed. To read
-  the axes, the x-axis tick labels must lie below the plot and the y-axis's
-  left of it. A plot with its y-axis tick labels only on the right, or its
-  x-axis tick labels only on top, is refused, with a message naming the
-  side: give `-p`. A photo of a page or a screen, in perspective, is not made
-  square, nor is a page scanned sideways turned upright.
+  the axes, the x-axis tick labels must lie below the plot; the y-axis's may
+  lie left of it or right of it. A plot with its x-axis tick labels only on
+  top is refused, with a message naming the side: give `-p`. A photo of a
+  page or a screen, in perspective, is not made square, nor is a page
+  scanned sideways turned upright.
 - An image is levelled only if it has long straight lines both horizontal
   and vertical that agree on its angle, such as the two axis lines: a plot
   without axis lines, or one with only an x-axis line and horizontal grid

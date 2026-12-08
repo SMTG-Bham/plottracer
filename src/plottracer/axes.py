@@ -106,8 +106,9 @@ class Axes:
 
     Attributes:
         calibration: The map from pixel to data coordinates, fitted to the
-            ticks, whose origin is where the axis lines cross, and which is
-            logarithmic along each logarithmic axis.
+            ticks, whose origin is where the axis lines cross, or, for a
+            y-axis on the right alone, where the x-axis line starts, on the
+            left; and which is logarithmic along each logarithmic axis.
         x_ticks: The pixel x-coordinate and value of each x-axis tick read,
             left to right.
         y_ticks: The pixel y-coordinate and value of each y-axis tick read,
@@ -270,7 +271,9 @@ def read_axes(image: Image) -> Axes:
 
     A second y-axis, on the right, with other values than the left's, is
     read as axes of its own, as ``_right_column`` finds its labels and
-    ``_right_axes`` reads it. The colour that marks each y-axis, if any, is
+    ``_right_axes`` reads it. If the only column of y-axis tick labels lies
+    right of the plot, as ``_right_of`` finds, the y-axis is read there, as
+    ``_fit_right`` reads it. The colour that marks each y-axis, if any, is
     that of its tick labels, title or axis line, from the ink of each.
 
     The text is read with RapidOCR, which the ``ocr`` extra installs.
@@ -284,9 +287,8 @@ def read_axes(image: Image) -> Axes:
     Raises:
         ModuleNotFoundError: If the ``ocr`` extra is not installed.
         ValueError: If an axis has too few tick labels in line, or read
-            whole, or has them on the far side of the plot, as ``_y_column``
-            finds, or text where its offset would be that does not read as
-            one.
+            whole, the x-axis has them above the plot, as ``_y_column``
+            finds, or text where its offset would be does not read as one.
     """
     return _read_axes(image, _read_text(image))
 
@@ -322,17 +324,17 @@ def _read_axes(image: Image, texts: list[_Text], *, retry_small: bool = True) ->
 
 def _fit_axes(image: Image, texts: list[_Text], ink: npt.NDArray[np.uint8]) -> Axes:
     """Fit and check both axes using measured text and visible ink."""
-    texts = _with_slanted_labels(image, ink, texts)
-    texts = _with_vertical_labels(image, ink, texts)
-    if _decimal_comma(texts):
-        texts = [_with_decimal_points(text) for text in texts]
+    texts = _relabelled(image, ink, texts)
     numbers = [text for text in texts if _number(_reading(text))]
     x_row = _whole(_lowest_row(numbers), ink, "x")
     y_column = _whole(_y_column(numbers, _above(numbers, x_row), x_row), ink, "y")
     # Tick marks run beside the y-axis labels, so they keep the usual height.
     height = float(np.median([text.top - text.bottom for text in y_column]))
-    x_labels, x_values, x_log = _in_line(x_row, lambda t: t.x, "x", ink, height)
-    y_labels, y_values, y_log = _in_line(y_column, lambda t: t.y, "y", ink, height)
+    x_axis = _in_line(x_row, lambda t: t.x, "x", ink, height)
+    y_axis = _in_line(y_column, lambda t: t.y, "y", ink, height)
+    if _right_of(y_column, x_row):
+        return _fit_right(image, ink, texts, x_axis, y_axis)
+    (x_labels, x_values, x_log), (y_labels, y_values, y_log) = x_axis, y_axis
     x_line, y_line = _axis_lines(ink > 0, x_labels, y_labels)
     x_pixels = np.array([label.x for label in x_labels])
     y_pixels = np.array([label.y for label in y_labels])
@@ -407,6 +409,22 @@ def _fit_axes(image: Image, texts: list[_Text], ink: npt.NDArray[np.uint8]) -> A
         return axes
     others = [word for word in every if word not in right[0]]
     return replace(axes, right=_right_axes(image, ink, right, others, axes))
+
+
+def _relabelled(
+    image: Image, ink: npt.NDArray[np.uint8], texts: list[_Text]
+) -> list[_Text]:
+    """Return texts with tick labels read again where OCR misread them.
+
+    Slanted x-axis labels are read again as ``_with_slanted_labels`` reads
+    them, y-axis labels written up or down as ``_with_vertical_labels``
+    does, and numbers with decimal commas are written with points.
+    """
+    texts = _with_slanted_labels(image, ink, texts)
+    texts = _with_vertical_labels(image, ink, texts)
+    if _decimal_comma(texts):
+        return [_with_decimal_points(text) for text in texts]
+    return texts
 
 
 @functools.cache
@@ -1196,16 +1214,14 @@ def _y_column(
     """Return the column of y-axis tick labels, from the numbers above the x-axis's.
 
     The column is the leftmost of ``above``, as ``_leftmost_column`` finds
-    it. Tick labels are read only below the plot and left of it, so a column
-    right of the middle of the x-axis tick labels, or a column of numbers
-    below them and none above, is refused rather than read as the axes: the
-    first is a y-axis on the right, whose labels would be read as if left of
-    the plot, and the second an x-axis on top.
+    it, which may lie right of the plot, as ``_right_of`` finds. X-axis tick
+    labels are read only below the plot, so a column of numbers below them
+    and none above, an x-axis on top, is refused rather than read as the
+    axes.
 
     Raises:
         _NoTicksError: If there is no column of numbers.
-        ValueError: If the y-axis tick labels lie right of the plot, or the
-            x-axis tick labels above it.
+        ValueError: If the x-axis tick labels lie above the plot.
     """
     try:
         column = _leftmost_column(above)
@@ -1219,13 +1235,15 @@ def _y_column(
             )
             raise ValueError(msg) from None
         raise
-    if min(text.left for text in column) > np.median([text.x for text in x_row]):
-        msg = (
-            "the y-axis tick labels lie right of the plot, but are read only "
-            "left of it; give -p"
-        )
-        raise ValueError(msg)
     return column
+
+
+def _right_of(column: Sequence[_Text], x_row: Sequence[_Text]) -> bool:
+    """Return whether y-axis tick labels lie right of the plot, not left of it.
+
+    They do if they lie right of the middle of the x-axis tick labels.
+    """
+    return bool(min(t.left for t in column) > np.median([t.x for t in x_row]))
 
 
 def _groups(texts: Sequence[_Text], key: Callable[[_Text], float]) -> list[list[_Text]]:
@@ -1589,6 +1607,23 @@ def _right_column(
     return labels, values, log
 
 
+@dataclass(frozen=True, slots=True)
+class _YAxis:
+    """A y-axis on the right of a plot, as ``_right_y`` reads it.
+
+    ``line`` is the x-coordinate of its axis line, ``ticks`` its ticks, with
+    their values in its units, ``title`` its title, or None, ``offset`` the
+    offset printed beside it, which the values include, and ``colour`` the
+    colour that marks it, as ``Axes.y_colour`` gives it.
+    """
+
+    line: float
+    ticks: tuple[Tick, ...]
+    title: str | None
+    offset: float
+    colour: Colour | None
+
+
 def _right_axes(
     image: Image,
     ink: npt.NDArray[np.uint8],
@@ -1600,57 +1635,146 @@ def _right_axes(
 
     Its tick labels, their values and whether it is logarithmic are
     ``column``, as ``_right_column`` finds them, and its other texts are
-    among ``words``. It is read as the left y-axis is, but on the far side
-    of its labels: its line is the rightmost column of ink left of them, as
-    ``_right_line`` finds it, or else lies just beyond them, as by
-    ``_beyond``; its ticks lie at the tick marks right of the line, above
-    the x-axis; its scale factor or offset is the one ``_right_scale``
-    finds; and its title is the text right of its labels, as
-    ``_right_title`` reads it. It shares the x-axis of ``axes``, and its
-    colour is found as theirs is.
+    among ``words``; it is read as ``_right_y`` reads it. It shares the
+    x-axis of ``axes``, and its origin lies where its line meets the x-axis.
     """
-    labels, values, log = column
+    bottom = axes.calibration.origin[1]
+    right = _right_y(image, ink, column, words, (axes.x_ticks[-1][0], bottom))
+    calibration = Calibration.from_ticks(
+        axes.x_ticks,
+        right.ticks,
+        (right.line, bottom),
+        x_log=axes.calibration.x_log,
+        y_log=column[2],
+    )
+    return Axes(
+        calibration,
+        axes.x_ticks,
+        right.ticks,
+        axes.x_title,
+        right.title,
+        axes.x_offset,
+        right.offset,
+        y_colour=right.colour,
+    )
+
+
+def _right_y(
+    image: Image,
+    ink: npt.NDArray[np.uint8],
+    column: tuple[list[_Text], list[float], bool],
+    words: Sequence[_Text],
+    frame: Point,
+) -> _YAxis:
+    """Read a y-axis on the right of a plot.
+
+    Its tick labels, their values and whether it is logarithmic are
+    ``column``, and its other texts are among ``words``. ``frame`` holds
+    the position of the last x-axis tick and the height of the x-axis. It
+    is read as the left y-axis is, but on the far side of its labels: its
+    line is the rightmost column of ink left of them, as ``_right_line``
+    finds it, or else lies just beyond them, as by ``_beyond``; its ticks
+    lie at the tick marks right of the line, above the x-axis; its scale
+    factor or offset is the one ``_right_scale`` finds; and its title is the
+    text right of its labels, as ``_right_title`` reads it. Its colour is
+    found as the left y-axis's is.
+    """
+    labels, values, _ = column
+    last, bottom = frame
     height = float(np.median([label.top - label.bottom for label in labels]))
     pixels = np.array([label.y for label in labels])
-    last = axes.x_ticks[-1][0]
     found = _right_line(ink > 0, labels, last - _AXIS_REACH)
     if found is None:
         line = -_beyond([-label.left for label in labels], -last, height)
     else:
         line = found
-        start = axes.calibration.origin[1] - _AXIS_REACH
-        marks = _y_marks(ink[:, ::-1] > 0, ink.shape[1] - line, start)
+        marks = _y_marks(ink[:, ::-1] > 0, ink.shape[1] - line, bottom - _AXIS_REACH)
         ends = [[label.bottom for label in labels], [label.top for label in labels]]
         rotated = abs(_glyph_slant(ink, labels)) >= _TILT
         pixels = _snap([pixels, *map(np.array, ends)], marks, rotated=rotated)
     scale, offset = _right_scale(words, labels, line)
     words = [word for word in words if not _scaling(word)]
-    span = (axes.calibration.origin[1], max(label.top for label in labels))
+    span = (bottom, max(label.top for label in labels))
     title, factor = _factor(_right_title(words, labels, span, image, ink))
     ticks = tuple(
         (float(pixel), (value * scale + offset) * factor)
         for pixel, value in zip(pixels, values, strict=True)
     )
-    calibration = Calibration.from_ticks(
-        axes.x_ticks,
-        ticks,
-        (line, axes.calibration.origin[1]),
-        x_log=axes.calibration.x_log,
-        y_log=log,
+    colour = _marking(
+        _ink_colour(image, ink, labels),
+        _ink_colour(image, ink, _beside(words, labels, span, right=True)),
+        None if found is None else _line_colour(image, ink, line, labels),
+    )
+    return _YAxis(line, ticks, title, offset * factor, colour)
+
+
+def _fit_right(
+    image: Image,
+    ink: npt.NDArray[np.uint8],
+    texts: Sequence[_Text],
+    x_axis: tuple[list[_Text], list[float], bool],
+    y_axis: tuple[list[_Text], list[float], bool],
+) -> Axes:
+    """Fit the axes of a plot whose y-axis tick labels lie right of it.
+
+    The x-axis's tick labels, their values and whether it is logarithmic
+    are ``x_axis``, and the y-axis's ``y_axis``. The x-axis is read as
+    ``_fit_axes`` reads it, and the y-axis as ``_right_y`` reads a second
+    y-axis. As the y-axis line lies on the right, the plot starts where the
+    x-axis line starts, on the left, or, without one, half a tick spacing
+    before the first x-axis tick, and the axes' origin lies there. The
+    y-axis tick labels must start beyond the right end of the x-axis line,
+    and within ``_RIGHT_REACH`` label heights of it, as ``_right_column``
+    finds a second y-axis's: a colour bar's lie further out, beyond the bar.
+
+    Raises:
+        _NoTicksError: If the labels do not lie there, so are no y-axis's.
+    """
+    x_labels, x_values, x_log = x_axis
+    y_labels = y_axis[0]
+    height = float(np.median([label.top - label.bottom for label in y_labels]))
+    _, line = _axis_lines(ink > 0, x_labels, y_labels)  # the x-axis line
+    x_pixels = np.array([label.x for label in x_labels])
+    if line is None:
+        start = float(x_pixels[0] - np.median(np.diff(x_pixels)) / 2)
+        origin = (start, _beyond([t.top for t in x_labels], y_labels[0].y, height))
+        end, reach = max(label.right for label in x_labels), math.inf
+    else:
+        row = ink[round(ink.shape[0] - line - 0.5)] > 0
+        # Where the line starts, running on leftwards from the first tick.
+        start = len(row) - _line_end(row[::-1], len(row) - x_pixels[0]) + 0.5
+        origin = (start, line)
+        marks = _x_marks(ink > 0, line, start)
+        ends = [[label.left for label in x_labels], [label.right for label in x_labels]]
+        rotated = abs(_glyph_slant(ink, x_labels)) >= _TILT
+        x_pixels = _snap([x_pixels, *map(np.array, ends)], marks, rotated=rotated)
+        end = _line_end(row, start)
+        reach = end + _RIGHT_REACH * height
+    if not end < min(label.left for label in y_labels) <= reach:
+        raise _NoTicksError("y")
+    every = _without_second_lines(
+        [text for text in texts if text not in {*x_labels, *y_labels}], x_labels
+    )
+    (x_scale, x_offset), _ = _scales(every, origin, x_labels, y_labels)
+    right = _right_y(image, ink, y_axis, every, (float(x_pixels[-1]), origin[1]))
+    words = [word for word in every if not _scaling(word)]
+    x_span = (origin[0], max(end, x_labels[-1].right))
+    x_title, x_factor = _factor(_x_title(words, x_labels, x_span))
+    x_ticks = tuple(
+        (float(pixel), (value * x_scale + x_offset) * x_factor)
+        for pixel, value in zip(x_pixels, x_values, strict=True)
     )
     return Axes(
-        calibration,
-        axes.x_ticks,
-        ticks,
-        axes.x_title,
-        title,
-        axes.x_offset,
-        offset * factor,
-        y_colour=_marking(
-            _ink_colour(image, ink, labels),
-            _ink_colour(image, ink, _beside(words, labels, span, right=True)),
-            None if found is None else _line_colour(image, ink, line, labels),
+        Calibration.from_ticks(
+            x_ticks, right.ticks, origin, x_log=x_log, y_log=y_axis[2]
         ),
+        x_ticks,
+        right.ticks,
+        x_title,
+        right.title,
+        x_offset * x_factor,
+        right.offset,
+        y_colour=right.colour,
     )
 
 
