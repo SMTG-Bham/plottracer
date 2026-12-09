@@ -159,6 +159,12 @@
   from the last read. A key OCR reads as text, such as -0- for a line with a
   circle marker, is not a label, nor is a short glyph, such as the c of a
   legend title, a key.
+- In images, bars hanging from the top of the plot, as those of negative
+  values or on an inverted y-axis do, are read. They covered most of the
+  plot's top, so their colour was taken for the background, and the background
+  for a bar as wide as the plot. The colour along the top is now the
+  background only if it covers both ends of the top too, as a fill behind the
+  plot does.
 
 ## 0.2.0 (2026-11-26)
 

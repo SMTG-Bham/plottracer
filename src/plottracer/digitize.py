@@ -77,6 +77,7 @@ _BAR_SLACK = 2  # the edges and sizes of bars this many pixels apart or less are
 _LINE_SPAN = 0.6  # straight lines across this fraction of the plot are grid lines
 _LINE_GAP = 13  # and their gaps, such as dashes or curves over them, are this short
 _BACKGROUND_SHARE = 1 / 3  # a background has this many pixels of a fill's, or more
+_EDGE_END = 0.02  # a fill behind the plot covers this much of each end of its top
 _COVERAGE_COST = 0.25  # how much a pixel's distance from full coverage counts
 _MIN_COVERAGE = 0.5  # less covered pixels belong to the background
 _MIN_PIXELS = 4  # smaller specks are noise, such as where two other curves cross
@@ -1815,8 +1816,11 @@ def _palette(plot: Image) -> npt.NDArray[np.float64]:
 
     The background is the most common colour, unless that is a filled area:
     when the colour most common along the top edge of the plot differs from it
-    by at least ``_CONTRAST``, and has at least ``_BACKGROUND_SHARE`` as many
-    pixels, the top edge's colour is the background.
+    by at least ``_CONTRAST``, has at least ``_BACKGROUND_SHARE`` as many
+    pixels, and is the most common at both ends of the edge, each
+    ``_EDGE_END`` of it, as a fill behind the plot is, the top edge's colour
+    is the background. Bars hanging from the top, as those of negative values
+    or on an inverted axis do, cover most of the edge, but leave its ends.
 
     Antialiasing blends the edges of each curve with the background, and a
     blend can be common enough to count as a colour of its own. It is dropped
@@ -1834,10 +1838,13 @@ def _palette(plot: Image) -> npt.NDArray[np.float64]:
     pixels = plot.reshape(-1, 3).astype(np.float64)
     nearest = np.linalg.norm(pixels[:, np.newaxis] - colours, axis=2).argmin(axis=1)
     counts = np.bincount(nearest, minlength=len(colours))
-    edge = int(np.bincount(nearest[: plot.shape[1]]).argmax())  # the top row
+    top = nearest[: plot.shape[1]]
+    edge = int(np.bincount(top).argmax())
+    end = max(1, round(_EDGE_END * len(top)))
     if (
         np.abs(colours[edge] - colours[0]).max() >= _CONTRAST
         and counts[edge] >= counts[0] * _BACKGROUND_SHARE
+        and all(np.bincount(part).argmax() == edge for part in (top[:end], top[-end:]))
     ):
         colours = colours[[edge, *(i for i in range(len(colours)) if i != edge)]]
     labels = _classify(plot, colours)

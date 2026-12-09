@@ -1714,8 +1714,11 @@ Reference objects carry their axis, pixel coordinate and calibrated value.
    counted again in a finer histogram, and split if it holds two or more
    colours with enough pixels, such as neighbouring colours of a colour map.
    The most common is the background, unless the colour along the top of the
-   plot differs from it by 64 levels and has at least a third as many pixels:
-   then the most common colour is a filled area. Antialiasing blends the edges
+   plot differs from it by 64 levels, has at least a third as many pixels,
+   and is the most common at both ends of the top too: then the most common
+   colour is a filled area. Bars hanging from the top, as those of negative
+   values or on an inverted axis do, leave the background at its ends.
+   Antialiasing blends the edges
    of each curve with the background, and a blend can be common too, so a
    colour whose pixels mostly touch those of a colour further from the
    background is dropped. So is a colour whose pixels show several inks along

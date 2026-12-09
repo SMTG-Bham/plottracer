@@ -2870,3 +2870,31 @@ def test_legend_labels_without_letters_are_read(
     assert sorted(peaks) == sorted(expected)
     for i, name in enumerate(expected):
         assert peaks[name] == pytest.approx(i + 2, abs=0.05)
+
+
+@pytest.mark.parametrize("inverted", [False, True])
+@pytest.mark.parametrize("options", [["--bars", "-n", "1"], ["-c", "1f77b4:bars"]])
+def test_reads_bars_hanging_from_the_top(
+    inverted: bool,
+    options: list[str],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Covering most of the plot's top, they were taken for its background (#84).
+
+    Bars of negative values hang from the top, as do those on an inverted axis.
+    """
+    heights = np.array([3, 5, 2, 6, 4, 1])
+    figure = Figure(figsize=(6.4, 4), dpi=100)
+    axes = figure.subplots()
+    axes.bar(np.arange(1, 7), heights if inverted else -heights)
+    if inverted:
+        axes.invert_yaxis()
+    path = tmp_path / "bars.png"
+    figure.savefig(path)
+
+    assert main([str(path), *options]) == 0
+    rows = list(csv.DictReader(capsys.readouterr().out.splitlines()))
+    values = np.array([float(row["y"]) for row in rows])
+    expected = heights if inverted else -heights
+    np.testing.assert_allclose(values, expected, atol=0.01 * 6)
