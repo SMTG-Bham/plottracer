@@ -3072,3 +3072,30 @@ def test_legend_labels_with_units_below_the_plot_are_not_read_as_ticks(
 
     assert main([str(path), "-n", "3", "-o", str(tmp_path / "out.csv")]) == 0
     assert "with ticks at 0, 2, 4, 6, 8, 10\n" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("suffix", ["png", "pdf", "svg"])
+def test_a_right_axis_tick_label_is_not_read_as_a_legend_entry(
+    suffix: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A tick label beside its short tick mark, near a legend, is not an entry (#87).
+
+    90, at the top of the right y-axis, was read as an entry in black, being
+    aligned with the legend's entries.
+    """
+    figure = Figure(figsize=(6.4, 4), dpi=100)
+    axes = figure.subplots()
+    x = np.linspace(0, 10, 200)
+    axes.plot(x, np.sin(x) + 1.5, color="C0", label="speed")
+    right = axes.twinx()
+    right.plot(x, 50 + 40 * np.cos(x), color="C1", label="load")
+    figure.legend(loc="upper right", bbox_to_anchor=(0.88, 0.88))
+    path = tmp_path / f"twin.{suffix}"
+    figure.savefig(path)
+
+    out = str(tmp_path / "out.csv")
+    assert main([str(path), "-n", "2", "--y2", "ff7f0e", "-o", out]) == 0
+    assert (
+        "legend (in this plot): speed = -c 1f77b4, load = -c ff7f0e\n"
+        in capsys.readouterr().err
+    )

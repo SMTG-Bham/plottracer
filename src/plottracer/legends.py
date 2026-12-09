@@ -43,11 +43,11 @@ def _aligned(a: Entry, b: Entry) -> bool:
 def grouped(entries: list[Entry]) -> list[Entry]:
     """Retain aligned entries in reading order.
 
-    A label without a letter, such as a number, is a legend's only if it is
-    aligned with one with a letter, or is one of a column of ``_NUMBERED``
-    or more such labels, each with a key ``_LONG_KEY`` times as long as its
-    row is tall, or longer, as tick labels beside their tick marks have
-    short ones; and not if it lies over another's key, as one that OCR read
+    A label without a letter, such as a number, is a legend's only if its
+    key is ``_LONG_KEY`` times as long as its row is tall, or longer, as
+    tick labels beside their tick marks have short ones, and it is aligned
+    with one with a letter, or is one of a column of ``_NUMBERED`` or more
+    such labels; and not if it lies over another's key, as one that OCR read
     as text does, such as -0- for a line with a circle marker.
     """
     kept = [
@@ -59,12 +59,10 @@ def grouped(entries: list[Entry]) -> list[Entry]:
     def labelled(a: Entry) -> bool:
         if not _numbered(a):
             return True
-        if any(_covers(a, b) for b in entries):
+        if a not in long or any(_covers(a, b) for b in entries):
             return False
         column = sum(abs(a.key[0] - b.key[0]) <= _em(a) for b in long)
-        return any(_aligned(a, b) for b in lettered) or (
-            a in long and column >= _NUMBERED
-        )
+        return any(_aligned(a, b) for b in lettered) or column >= _NUMBERED
 
     kept = [a for a in kept if labelled(a)]
     return sorted(kept, key=lambda a: (-round(a.key[1] / 4), a.key[0]))
