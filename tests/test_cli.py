@@ -3132,3 +3132,27 @@ def test_side_by_side_panels_keep_their_second_y_axes_titles(
     for number in (1, 2):
         header = output.with_stem(f"titled_{number}").read_text().splitlines()[0]
         assert header.endswith(f",left {number},right {number}")
+
+
+@pytest.mark.parametrize("suffix", ["png", "pdf", "svg"])
+@pytest.mark.parametrize("second", [True, False])
+def test_names_an_untitled_right_axis_by_its_labels_unit(
+    second: bool, suffix: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A second y-axis in Hz was named y2, and one labelled only on the right y."""
+    figure = Figure(figsize=(6.4, 4), dpi=100)
+    axes = figure.subplots()
+    x = np.linspace(0, 10, 200)
+    if second:
+        axes.plot(x, np.sin(x) + 1.5, color="C0")
+        axes = axes.twinx()
+    axes.plot(x, 5000 + 4000 * np.cos(x), color="C1")
+    axes.yaxis.tick_right()
+    axes.yaxis.set_major_formatter(ticker.EngFormatter(unit="Hz"))
+    path = tmp_path / f"hz.{suffix}"
+    figure.savefig(path)
+
+    arguments = ["-n", "2", "--y2", "ff7f0e"] if second else []
+    assert main([str(path), *arguments]) == 0
+    header = capsys.readouterr().out.splitlines()[0]
+    assert header == ("series,x,y,y2 (Hz)" if second else "x,y (Hz)")

@@ -213,6 +213,9 @@
   panel's right-axis title was given to the panel on its right, and in an SVG,
   titles written upwards were also read as legend labels in black, with the
   right axis's tick marks as their keys.
+- An untitled y-axis on the right whose tick labels carry a unit is named
+  after it too: a second y-axis as y2 (Hz), and a y-axis labelled only on the
+  right as y (Hz).
 
 ## 0.2.0 (2026-11-26)
 
