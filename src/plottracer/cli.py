@@ -2479,18 +2479,19 @@ def _write_csv(file: Path | TextIO, tables: Sequence[_Table], *, panels: bool) -
         width = min(width, across)
     text = io.StringIO()
     writer = csv.writer(text, lineterminator="\n")
-    writer.writerow(
-        [
-            *(["source"] * sources),
-            *(["panel"] * panels),
-            *(["series"] * series),
-            *names,
-            *BOUNDS[: width - len(_XY)],
-            *(("trace_low", "trace_high") if tables[0].ranges is not None else ()),
-        ]
-    )
+    fixed = [
+        *(["source"] * sources),
+        *(["panel"] * panels),
+        *(["series"] * series),
+    ]
+    after = [
+        *BOUNDS[: width - len(_XY)],
+        *(("trace_low", "trace_high") if tables[0].ranges is not None else ()),
+    ]
+    writer.writerow([*fixed, *_distinct_columns(names, {*fixed, *after}), *after])
     for table in tables:
         across, *alongs = table.figures
+        labels = _distinct_series(table)
         for number, curve in enumerate(table.curves, start=1):
             right = bool(table.sides) and table.sides[number - 1]
             along = alongs[right]
@@ -2498,8 +2499,7 @@ def _write_csv(file: Path | TextIO, tables: Sequence[_Table], *, panels: bool) -
             start = [
                 *[table.source] * sources,
                 *[table.panel or ""] * panels,
-                *[(table.names[number - 1] if table.names else None) or str(number)]
-                * series,
+                *[labels[number - 1]] * series,
             ]
             padding = [""] * max(0, width - curve.shape[1])
             shown = figures[: min(width, curve.shape[1])]
@@ -2516,6 +2516,50 @@ def _write_csv(file: Path | TextIO, tables: Sequence[_Table], *, panels: bool) -
         file.write_text(text.getvalue(), encoding="utf-8")
     else:
         file.write(text.getvalue())
+
+
+def _distinct_columns(names: Sequence[str], taken: set[str]) -> list[str]:
+    """Return the x, y and y2 columns' names, made distinct from all others.
+
+    A name that another of them has too, or that a fixed column has, such as
+    ``series`` or ``y_low``, gets its axis after it, as ``Value (x)``.
+    """
+    axes = ("x", "y", "right")
+    distinct = [
+        f"{name} ({axis})" if name in taken or names.count(name) > 1 else name
+        for name, axis in zip(names, axes, strict=False)
+    ]
+    return [
+        f"{name} {number}" if distinct.count(name) > 1 else name
+        for number, name in enumerate(distinct, start=1)
+    ]
+
+
+def _distinct_series(table: _Table) -> list[str]:
+    """Return the name of each of a table's series, numbering any that repeat.
+
+    A series without a name is named by its number. Two series with the same
+    legend label, ``data``, are written as ``data 1`` and ``data 2``, and
+    said to be.
+    """
+    labels = [
+        (table.names[index] if table.names else None) or str(index + 1)
+        for index in range(len(table.curves))
+    ]
+    repeated = {label for label in labels if labels.count(label) > 1}
+    for label in sorted(repeated):
+        count = itertools.count(1)
+        renamed = [
+            f"{label} {next(count)}" if name == label else name for name in labels
+        ]
+        shown = ", ".join(name for name in renamed if name not in labels)
+        print(
+            f"plottracer: {_prefix(table.panel)}{labels.count(label)} series are "
+            f"named {label}, so they are written as {shown}",
+            file=sys.stderr,
+        )
+        labels = renamed
+    return labels
 
 
 def _cell(value: float, figures: int = _FIGURES) -> str:

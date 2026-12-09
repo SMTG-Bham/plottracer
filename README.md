@@ -242,7 +242,11 @@ locations. Figures with multiple panels or insets record each plot separately.
 
 When a legend is read, CSV series use its printed names and follow its
 order. Explicit `-c` and `-m` selections keep the supplied order. Each
-unmatched series keeps its number. Legend rows inside the axes are excluded
+unmatched series keeps its number. Series that share a name, such as two
+labelled `data`, are numbered after it, `data 1` and `data 2`, and said to be.
+An axis title that another column has too, such as `Value` on both axes or
+`series`, gets its axis after it, as `Value (x)`, so that every column of the
+header has a name of its own. Legend rows inside the axes are excluded
 from tracing, including unframed samples. With manual calibration and no
 OCR, geometric samples can still be masked and the series keep numbers.
 

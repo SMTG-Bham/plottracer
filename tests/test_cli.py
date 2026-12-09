@@ -37,7 +37,14 @@ from plottracer import (
     load_image,
     metadata,
 )
-from plottracer.cli import _by_colour, _by_name, _names, _options, main
+from plottracer.cli import (
+    _by_colour,
+    _by_name,
+    _distinct_columns,
+    _names,
+    _options,
+    main,
+)
 
 type Curve = Callable[[npt.NDArray[np.float64]], npt.NDArray[np.float64]]
 
@@ -2616,3 +2623,64 @@ def test_trace_ranges_and_error_bars_reverse_both_bounds(
     )
     assert main(shlex.split(json.loads(sidecar.read_text())["reproduce"])[1:]) == 0
     assert capsys.readouterr().out == first
+
+
+@pytest.mark.parametrize(
+    ("titles", "labels", "expected"),
+    [
+        (("Value", "Value"), (None,), "Value (x),Value (y)"),
+        (("series", "Signal (V)"), (None, None), "series,series (x),Signal (V)"),
+        (("Time (s)", "Signal (V)"), ("data", "data"), ["data 1", "data 2"]),
+    ],
+)
+def test_names_in_the_csv_are_distinct(
+    titles: tuple[str, str],
+    labels: tuple[str | None, ...],
+    expected: str | list[str],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Titles and legend labels that clash are told apart (#86).
+
+    ``expected`` is the header, or the names of the series.
+    """
+    figure = Figure(figsize=(6.4, 4.8))
+    axes = figure.subplots()
+    x = np.linspace(0, 10, 200)
+    for label, function in zip(labels, (np.sin, np.cos), strict=False):
+        axes.plot(x, function(x), label=label)
+    if labels[0]:
+        axes.legend()
+    axes.set_xlabel(titles[0])
+    axes.set_ylabel(titles[1])
+    path = tmp_path / "clash.pdf"
+    figure.savefig(path)
+
+    assert main([str(path), "-n", str(len(labels))]) == 0
+    captured = capsys.readouterr()
+    rows = list(csv.reader(io.StringIO(captured.out)))
+    assert len(set(rows[0])) == len(rows[0])
+    if isinstance(expected, str):
+        assert ",".join(rows[0]) == expected
+    else:
+        assert sorted({row[0] for row in rows[1:]}) == expected
+        assert "2 series are named data, so they are written as data 1, data 2" in (
+            captured.err
+        )
+
+
+def test_axis_titles_never_take_the_name_of_another_column() -> None:
+    assert _distinct_columns(("Time (s)", "y_low"), {"series", "y_low", "y_high"}) == [
+        "Time (s)",
+        "y_low (y)",
+    ]
+    assert _distinct_columns(("Phase", "Amp", "Phase"), set()) == [
+        "Phase (x)",
+        "Amp",
+        "Phase (right)",
+    ]
+    assert _distinct_columns(("a (y)", "a", "a"), set()) == [
+        "a (y) 1",
+        "a (y) 2",
+        "a (right)",
+    ]

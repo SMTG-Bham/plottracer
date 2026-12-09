@@ -94,6 +94,12 @@
   lies further from the line fitted along an axis than 5% of the points' span
   along it. A typo shifted the curve by 7% of its range, and points on one
   line gave a constant column, without a warning.
+- Every column of the CSV header, and every series, has a name of its own. An
+  axis title that another title or a fixed column such as `series` or `y_low`
+  has too gets its axis after it, as `Value (x)`, and series with the same
+  legend label are written as `data 1` and `data 2`, with a message. Headers
+  such as `Value,Value` and `series,series,…` were written, and two curves
+  with one label could not be told apart.
 
 ## 0.2.0 (2026-11-26)
 
