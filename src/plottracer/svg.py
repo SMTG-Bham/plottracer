@@ -42,6 +42,7 @@ from .pdf import (
     _Picture,
     _runs,
     _written,
+    check_render_size,
 )
 
 type _Outline = tuple[
@@ -51,6 +52,7 @@ type _Outline = tuple[
 
 _MAX_SIZE = 64 * 2**20  # an SVG file may hold this many bytes, decompressed
 _MAX_DEPTH = 256  # elements may be nested this deep, through <use> elements too
+_FLAT_ARC = 1e-12  # an arc whose chord is this small beside its radii is straight
 _MAX_DRAWN = 10**6  # an SVG file may draw this many elements, through <use> elements
 _COMMENT = "#comment"  # the tag of an XML comment, as read
 _SVG = "http://www.w3.org/2000/svg"  # the namespaces of SVG's elements and attributes
@@ -379,6 +381,7 @@ def render_svg(drawing: Drawing, scale: float = PREVIEW_SCALE) -> Image:
         A ``(height, width, 3)`` ``uint8`` array of red, green and blue
         levels, whose bottom-left corner is that of the drawing's box.
     """
+    check_render_size(drawing.box, scale)
     left, bottom, right, top = drawing.box
     width = max(1, round((right - left) * scale))
     height = max(1, round((top - bottom) * scale))
@@ -1354,7 +1357,8 @@ def _arc(start: Point, values: list[float], end: Point) -> list[Point]:
     large-arc and sweep flags. It passes through the points at each quarter
     turn of its ellipse, as the curves that draw it end there, which for an
     unrotated ellipse are its leftmost, rightmost, highest and lowest. Radii
-    too small to reach the end are enlarged, as SVG does.
+    too small to reach the end are enlarged, as SVG does, and an arc of no
+    radius, or of radii so large that it is straight, is a straight line.
     """
     if start == end:
         return []
@@ -1363,10 +1367,17 @@ def _arc(start: Point, values: list[float], end: Point) -> list[Point]:
     half_x, half_y = (start[0] - end[0]) / 2, (start[1] - end[1]) / 2
     x, y = cos * half_x + sin * half_y, cos * half_y - sin * half_x
     across, up = abs(across), abs(up)
-    excess = max(1, math.sqrt((x / across) ** 2 + (y / up) ** 2))
-    across, up = across * excess, up * excess
-    squares = (across * y) ** 2 + (up * x) ** 2
-    factor = math.sqrt(max(0, (across * up) ** 2 - squares) / squares)
+    if not across or not up:
+        return [end]  # a straight line, as SVG draws an arc of no radius
+    # How far the end is round the ellipse: 1 if the ends are opposite.
+    reach = math.hypot(x / across, y / up)
+    if not math.isfinite(reach) or reach < _FLAT_ARC:
+        return [end]  # so large an ellipse that the arc is straight
+    if reach > 1:  # too small to reach the end, so enlarged, as SVG does
+        across, up, reach = across * reach, up * reach, 1.0
+    if not (math.isfinite(across) and math.isfinite(up)):
+        return [end]  # an ellipse too long to compute with
+    factor = math.sqrt((1 - reach) * (1 + reach)) / reach
     factor = -factor if large == sweep else factor
     centre_x, centre_y = factor * across * y / up, -factor * up * x / across
     middle = ((start[0] + end[0]) / 2, (start[1] + end[1]) / 2)

@@ -2,6 +2,7 @@
 
 import base64
 import gzip
+import math
 import os
 import re
 import time
@@ -25,7 +26,7 @@ from plottracer import (
 )
 from plottracer import svg as svg_module
 from plottracer.cli import main
-from plottracer.svg import _plain
+from plottracer.svg import _arc, _plain
 
 type Curve = Callable[[npt.NDArray[np.float64]], npt.NDArray[np.float64]]
 
@@ -1290,4 +1291,48 @@ def test_svg_image_warnings_are_printed_by_the_command(
     main([str(path), *points, "-l", "0,0", "-l", "10,0", "-l", "0,10"])
     assert "plottracer: left out the image '/dev/zero', as it lies outside" in (
         capsys.readouterr().err
+    )
+
+
+@pytest.mark.parametrize(
+    ("start", "radii", "end", "count"),
+    [
+        ((10, 10), (1e200, 1e200), (20, 10), 1),  # straight
+        ((0, 0), (1e-200, 1e-200), (1e-200, 0), 3),  # the larger arc of a circle
+        ((0, 0), (1e300, 1e-300), (5, 7), 1),  # enlarged beyond a float
+        ((0, 0), (math.inf, 10), (20, 0), 1),
+        ((0, 0), (0, 5), (20, 0), 1),  # no radius
+        ((0, 0), (10, 10), (1e-320, 0), 1),
+    ],
+)
+def test_arcs_of_extreme_radii_are_drawn(
+    start: tuple[float, float],
+    radii: tuple[float, float],
+    end: tuple[float, float],
+    count: int,
+) -> None:
+    """Radii that overflow or vanish give a line or an arc, not an error (#90)."""
+    points = _arc(start, [*radii, 30, 1, 1], end)
+    assert len(points) == count
+    assert points[-1] == end
+    assert all(math.isfinite(value) for point in points for value in point)
+
+
+@pytest.mark.parametrize(
+    "size",
+    [
+        'width="1e400" height="100"',
+        'width="100000in" height="80000in" viewBox="0 0 100 100"',
+        'width="200in" height="200in" viewBox="0 0 100 100"',
+    ],
+)
+def test_pages_too_large_to_draw_are_refused(
+    size: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Drawing them took gigabytes, or ended in a traceback (#90, #91)."""
+    path = write_svg(tmp_path / "plot.svg", '<path d="M0 0L10 10" stroke="red"/>', size)
+    assert main([str(path)]) == 1
+    assert (
+        "too large to draw at 2 pixels to the point; read a part of it with --box"
+        in (capsys.readouterr().err)
     )

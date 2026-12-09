@@ -188,6 +188,26 @@ class _PagePreview:
     objects: list[PlotObject] = field(default_factory=list)
 
 
+_INPUT_ERRORS = (
+    ImportError,
+    OSError,
+    ValueError,
+    ArithmeticError,
+    MemoryError,
+    cv2.error,
+)
+"""The errors that end the reading of one input, as an ``error:`` line."""
+
+
+def _described(error: BaseException) -> str:
+    """Return the message for an error, saying what it is if it has none."""
+    if isinstance(error, MemoryError):
+        return f"out of memory{': ' if str(error) else ''}{error}"
+    if isinstance(error, ArithmeticError):
+        return f"cannot compute: {error}"
+    return str(error)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the command-line interface.
 
@@ -229,8 +249,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error(error)
     try:
         return _run(arguments, _protected_paths(arguments, parser))
-    except (ImportError, OSError, ValueError, cv2.error) as error:
-        print(f"plottracer: error: {error}", file=sys.stderr)
+    except _INPUT_ERRORS as failure:
+        print(f"plottracer: error: {_described(failure)}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
         return 130
@@ -331,15 +351,15 @@ def _run(options: argparse.Namespace, inputs: set[Path]) -> int:
             selections.update(arguments.selections)
             if arguments.record:
                 _finish_record(arguments.record, arguments)
-        except (ImportError, OSError, ValueError, cv2.error) as error:
+        except _INPUT_ERRORS as error:
             if arguments.record:
-                arguments.record.error = str(error)
+                arguments.record.error = _described(error)
                 arguments.record.locations = list(arguments.locations)
                 arguments.record.locations2 = list(arguments.locations2)
             if not batch and not options.metadata:
                 raise
             prefix = f"{source}: " if batch else ""
-            print(f"plottracer: {prefix}error: {error}", file=sys.stderr)
+            print(f"plottracer: {prefix}error: {_described(error)}", file=sys.stderr)
             status = 1
     if tables:
         _write(options.output, tables, inputs | previews)

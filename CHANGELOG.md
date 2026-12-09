@@ -108,6 +108,14 @@
   temporary directory set to a private one, as `-dSAFER` gives PostScript
   access to it: with `TMPDIR` unset, a PostScript file could read, write and
   delete files anywhere in `/tmp`.
+- Degenerate SVG and PDF inputs end in an `error:` line instead of a
+  traceback, and in a batch, the other inputs are still written. SVG arcs
+  whose radii overflow or vanish, such as `A 1e200 1e200` or `A 1e-200
+  1e-200`, are drawn as SVG draws them, and a page too large to draw at two
+  pixels to the point, more than 10⁸ pixels, or of infinite size, is refused
+  with a message that suggests `--box`. Arithmetic errors and running out of
+  memory end the input that caused them, as other errors do: an
+  `OverflowError` lost every other input's CSV.
 
 ## 0.2.0 (2026-11-26)
 

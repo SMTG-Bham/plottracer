@@ -401,6 +401,29 @@ def _graphics(sheet: Any) -> Iterator[pdf_figures.Graphic]:
         )
 
 
+MAX_RENDER_PIXELS = 10**8
+"""The most pixels a page may be drawn with, about 300 MB, as a poster of A0
+is drawn at two pixels to the point with a third of them."""
+
+
+def check_render_size(box: Box, scale: float) -> None:
+    """Refuse to draw a box that would take more than ``MAX_RENDER_PIXELS``.
+
+    Raises:
+        ValueError: If the box is not finite, or too large to draw at
+            ``scale`` pixels to the point, naming its size and ``--box``.
+    """
+    width, height = (box[2] - box[0]) * scale, (box[3] - box[1]) * scale
+    if math.isfinite(width * height) and width * height <= MAX_RENDER_PIXELS:
+        return
+    msg = (
+        f"the page read is {box[2] - box[0]:g} by {box[3] - box[1]:g} points, "
+        f"too large to draw at {scale:g} pixels to the point; "
+        "read a part of it with --box"
+    )
+    raise ValueError(msg)
+
+
 def render_pdf(drawing: Drawing, scale: float = PREVIEW_SCALE) -> Image:
     """Draw the part of a page that was read as an image, as for a preview.
 
@@ -411,7 +434,11 @@ def render_pdf(drawing: Drawing, scale: float = PREVIEW_SCALE) -> Image:
     Returns:
         A ``(height, width, 3)`` ``uint8`` array of red, green and blue
         levels, whose bottom-left corner is that of the drawing's box.
+
+    Raises:
+        ValueError: If the image would have more than ``MAX_RENDER_PIXELS``.
     """
+    check_render_size(drawing.box, scale)
     source = drawing.path if drawing.pdf_bytes is None else drawing.pdf_bytes
     sheet = _pdfium().PdfDocument(source)[drawing.page - 1]
     left, bottom, right, top = _edges(sheet.get_bbox())

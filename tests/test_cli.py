@@ -1,5 +1,6 @@
 """Tests for the command-line interface, using the example plots."""
 
+import argparse
 import csv
 import ctypes
 import dataclasses
@@ -40,6 +41,7 @@ from plottracer import (
 from plottracer.cli import (
     _by_colour,
     _by_name,
+    _digitize,
     _distinct_columns,
     _names,
     _options,
@@ -2288,6 +2290,41 @@ def test_batch_continues_after_failed_inputs(
     rows = list(csv.DictReader(captured.out.splitlines()))
     assert {row["source"] for row in rows} == {SERIES[0]}
     assert_follows(np.array([(float(row["x"]), float(row["y"])) for row in rows]), wave)
+
+
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        (OverflowError("math range error"), "cannot compute: math range error"),
+        (ZeroDivisionError("division by zero"), "cannot compute: division by zero"),
+        (MemoryError(), "out of memory"),
+        (MemoryError("Unable to allocate 453. TiB"), "out of memory: Unable to"),
+    ],
+)
+def test_batch_continues_after_arithmetic_and_memory_errors(
+    error: Exception,
+    message: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """One such input lost the CSV of every other in a batch (#90)."""
+
+    def failing(arguments: argparse.Namespace) -> Sequence[object]:
+        if arguments.image.name == "labelled.png":
+            raise error
+        return _digitize(arguments)
+
+    monkeypatch.setattr(cli, "_digitize", failing)
+    assert main([LABELLED, *SERIES, "-n", "1"]) == 1
+    captured = capsys.readouterr()
+    assert f"{LABELLED}: error: {message}" in captured.err
+    rows = list(csv.DictReader(captured.out.splitlines()))
+    assert {row["source"] for row in rows} == {SERIES[0]}
+    monkeypatch.setattr(
+        cli, "_digitize", lambda _arguments: (_ for _ in ()).throw(error)
+    )
+    assert main(SERIES) == 1
+    assert f"plottracer: error: {message}" in capsys.readouterr().err
 
 
 def test_batch_keeps_sources_in_panel_files(

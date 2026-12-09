@@ -1242,7 +1242,9 @@ its ends.
 - Positions on a PDF's page are in points, 72 to the inch, from its bottom-left
   corner, as PDF files give them. So are `-l` locations, and those that
   plottracer prints when you click. The preview shows the part of the page
-  read, at 2 pixels to the point.
+  read, at 2 pixels to the point. A page, or `--box`, that would take more
+  than 10⁸ pixels to draw so, such as a page 70 inches square, is refused:
+  read a part of it with `--box`.
 - `--page N` reads another page than the first. On a page with several
   figures, such as a page of a paper, give the part of it to read with
   `--box X0,Y0,X1,Y1`: its left, bottom, right and top edges in points. Text
