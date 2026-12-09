@@ -151,6 +151,14 @@
   tight around the glyphs, so the lines lay further apart than a title's
   should in line heights, and the first was left out; they are now also taken
   as one title within 1.5 font sizes of each other.
+- Legend labels without letters, such as the concentrations 0.1, 0.5 and 1.0
+  of a legend titled c (mM), are read: in a column of three or more keys as
+  long as a row is tall, or among labels with letters. They were skipped, as
+  tick labels are numbers too, so the series were numbered instead, and in PDF
+  and SVG files the label after one was lost as well, its key lying too far
+  from the last read. A key OCR reads as text, such as -0- for a line with a
+  circle marker, is not a label, nor is a short glyph, such as the c of a
+  legend title, a key.
 
 ## 0.2.0 (2026-11-26)
 

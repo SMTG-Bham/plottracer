@@ -16,6 +16,8 @@ _MAX_KEY = 72
 _INK = 50
 _MIN_SCORE = 0.65
 _MIN_UNIFORM = 0.85  # fraction of the sampled legend width in one ink
+_NUMBERED = 3  # a column of this many keys labelled with numbers is a legend
+_LONG_KEY = 1.0  # times as long as its row is tall, unlike a tick mark
 
 
 @dataclass(frozen=True)
@@ -34,16 +36,56 @@ class Entry:
 def _aligned(a: Entry, b: Entry) -> bool:
     """Legend entries share a row or a column and similar sample dimensions."""
     dx, dy = abs(a.key[0] - b.key[0]), abs(a.key[1] - b.key[1])
-    em = max(a.box[3] - a.box[1], b.box[3] - b.box[1])
+    em = max(_em(a), _em(b))
     return (dx <= em and dy <= 2.2 * em) or (dy <= em / 3 and dx <= 14 * em)
 
 
 def grouped(entries: list[Entry]) -> list[Entry]:
-    """Retain aligned entries in reading order."""
+    """Retain aligned entries in reading order.
+
+    A label without a letter, such as a number, is a legend's only if it is
+    aligned with one with a letter, or is one of a column of ``_NUMBERED``
+    or more such labels, each with a key ``_LONG_KEY`` times as long as its
+    row is tall, or longer, as tick labels beside their tick marks have
+    short ones; and not if it lies over another's key, as one that OCR read
+    as text does, such as -0- for a line with a circle marker.
+    """
     kept = [
         a for a in entries if any(a.key != b.key and _aligned(a, b) for b in entries)
     ]
+    lettered = [a for a in kept if not _numbered(a)]
+    long = [a for a in kept if _numbered(a) and a.width >= _LONG_KEY * _em(a)]
+
+    def labelled(a: Entry) -> bool:
+        if not _numbered(a):
+            return True
+        if any(_covers(a, b) for b in entries):
+            return False
+        column = sum(abs(a.key[0] - b.key[0]) <= _em(a) for b in long)
+        return any(_aligned(a, b) for b in lettered) or (
+            a in long and column >= _NUMBERED
+        )
+
+    kept = [a for a in kept if labelled(a)]
     return sorted(kept, key=lambda a: (-round(a.key[1] / 4), a.key[0]))
+
+
+def _covers(entry: Entry, other: Entry) -> bool:
+    """Return whether an entry's label lies over another entry's key."""
+    return (
+        entry.key[0] + entry.width / 2 < other.key[0] < entry.box[2]
+        and abs(other.key[1] - entry.key[1]) < _em(entry) / 2
+    )
+
+
+def _numbered(entry: Entry) -> bool:
+    """Return whether an entry's label is written without letters, as numbers are."""
+    return bool(entry.name) and not any(c.isalpha() for c in entry.name or "")
+
+
+def _em(entry: Entry) -> float:
+    """Return the height of an entry's row, about that of its label."""
+    return entry.box[3] - entry.box[1]
 
 
 def _shapes(image: Image) -> list[tuple[Rectangle, Colour]]:
@@ -106,19 +148,26 @@ def raster_entries(image: Image, texts: Sequence[_Text] | None = None) -> list[E
             aligned = [
                 p
                 for p in provisional
-                if abs(p.box[2] - entry.box[2]) < entry.box[3] - entry.box[1]
-                and abs(p.key[1] - entry.key[1]) < (entry.box[3] - entry.box[1]) / 3
+                if abs(p.box[2] - entry.box[2]) < _em(entry)
+                and abs(p.key[0] - entry.key[0]) < _em(entry)
+                and abs(p.key[1] - entry.key[1]) < _em(entry) / 3
             ]
             result.append(
                 replace(aligned[0], name=entry.name) if len(aligned) == 1 else entry
             )
+        # Keys without a word read beside them join those with one, if as
+        # long, as a legend's keys are; a glyph, such as the c of a title
+        # c (mM) or the = of =1+2, is shorter.
         accounted = {e.key for e in result}
+        shortest = min((e.width for e in result), default=0)
         return grouped(
             result
             + [
                 p
                 for p in provisional
-                if p.key not in accounted and any(_aligned(p, n) for n in result)
+                if p.key not in accounted
+                and p.width >= shortest / 2
+                and any(_aligned(p, n) for n in result)
             ]
         )
     return grouped(_matched_entries(image, texts))
@@ -130,9 +179,7 @@ def _matched_entries(image: Image, texts: Sequence[_Text]) -> list[Entry]:
     entries = []
     missing = []
     for text in texts:
-        if text.score < _MIN_SCORE or (
-            text.text and not any(c.isalpha() for c in text.text)
-        ):
+        if text.score < _MIN_SCORE:
             continue
         em = text.top - text.bottom
         options = [

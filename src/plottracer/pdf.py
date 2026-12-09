@@ -2368,8 +2368,6 @@ def pdf_legend(drawing: Drawing) -> list[legends.Entry]:
         samples.append(((x - w / 2, y - h / 2, x + w / 2, y + h / 2), marker.colour))
     entries = []
     for text in drawing.texts:
-        if not any(c.isalpha() for c in text.text):
-            continue
         em = text.top - text.bottom
         candidates = [
             (box, ink)

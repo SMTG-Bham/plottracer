@@ -2829,3 +2829,44 @@ def test_reads_y_titles_of_two_lines_from_drawings(
     assert main([str(path)]) == 0
     header = capsys.readouterr().out.splitlines()[0]
     assert header == "Photon energy (eV),Absorbance (arb. units)"
+
+
+@pytest.mark.parametrize("suffix", ["png", "pdf", "svg"])
+@pytest.mark.parametrize(
+    ("names", "expected"),
+    [
+        (["0.5", "0.1", "1.0"], ["0.5", "0.1", "1.0"]),
+        # A label without letters among others, which kept the next one too.
+        (["alpha", "beta", "=1+2", "delta"], ["alpha", "beta", "=1+2", "delta"]),
+    ],
+)
+def test_legend_labels_without_letters_are_read(
+    suffix: str,
+    names: list[str],
+    expected: list[str],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Such as numbers, which were skipped as tick labels are (#87).
+
+    The curve labelled with the i-th name peaks at i + 2.
+    """
+    figure = Figure(figsize=(6.4, 4.8), dpi=100)
+    axes = figure.subplots()
+    x = np.linspace(0, 10, 200)
+    for i, name in enumerate(names):
+        axes.plot(x, np.sin(x) + i + 1, label=name)
+    axes.legend(title="c (mM)" if names[0] == "0.5" else None, loc="upper right")
+    axes.set_ylim(-0.5, len(names) + 4)
+    path = tmp_path / f"legend.{suffix}"
+    figure.savefig(path)
+
+    assert main([str(path), "-n", str(len(names))]) == 0
+    rows = list(csv.DictReader(capsys.readouterr().out.splitlines()))
+    peaks = {
+        name: max(float(row["y"]) for row in rows if row["series"] == name)
+        for name in {row["series"] for row in rows}
+    }
+    assert sorted(peaks) == sorted(expected)
+    for i, name in enumerate(expected):
+        assert peaks[name] == pytest.approx(i + 2, abs=0.05)

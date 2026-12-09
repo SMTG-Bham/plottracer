@@ -241,8 +241,11 @@ locations. Figures with multiple panels or insets record each plot separately.
 ### Several curves
 
 When a legend is read, CSV series use its printed names and follow its
-order. Explicit `-c` and `-m` selections keep the supplied order. Each
-unmatched series keeps its number. Series that share a name, such as two
+order. Labels may be numbers, such as concentrations `0.1`, `0.5` and `1.0`,
+in a column of three or more keys, or among labels with letters; numbers
+beside short marks, as tick labels are, are not read as a legend. Explicit
+`-c` and `-m` selections keep the supplied order. Each unmatched series
+keeps its number. Series that share a name, such as two
 labelled `data`, are numbered after it, `data 1` and `data 2`, and said to be.
 An axis title that another column has too, such as `Value` on both axes or
 `series`, gets its axis after it, as `Value (x)`, so that every column of the
