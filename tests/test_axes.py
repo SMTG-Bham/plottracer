@@ -19,6 +19,7 @@ from plottracer.axes import (
     _factor,
     _in_line_along,
     _merged,
+    _padded,
     _read_sideways,
     _read_small_ticks,
     _read_text,
@@ -2123,3 +2124,20 @@ def test_missing_ticks_trigger_patch_recognition_independently_of_ocr_version(
     fitted = read_axes(image)
     assert [v for _, v in fitted.x_ticks] == [0, 1, 2]
     assert [v for _, v in fitted.y_ticks] == [0, 1, 2]
+
+
+@pytest.mark.parametrize(
+    ("shape", "padded"),
+    [((500, 1), (500, 125)), ((1, 500), (125, 500)), ((400, 640), (400, 640))],
+)
+def test_thin_images_are_padded_for_ocr(
+    shape: tuple[int, int], padded: tuple[int, int]
+) -> None:
+    """OCR enlarges a 1 by 500 image to 736 by 368,000 pixels otherwise (#91)."""
+    image = np.full((*shape, 3), 200, dtype=np.uint8)
+    image[0, 0] = (0, 0, 0)
+    result = _padded(image)
+    assert result.shape == (*padded, 3)
+    assert (result[: shape[0], : shape[1]] == image).all()
+    assert (result[shape[0] :] == 200).all()
+    assert (result[:, shape[1] :] == 200).all()

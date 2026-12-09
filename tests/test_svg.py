@@ -1336,3 +1336,22 @@ def test_pages_too_large_to_draw_are_refused(
         "too large to draw at 2 pixels to the point; read a part of it with --box"
         in (capsys.readouterr().err)
     )
+
+
+@pytest.mark.parametrize("outer", ["", ' class="n"'])
+def test_descendant_selectors_over_deep_nesting_are_matched_quickly(
+    outer: str, tmp_path: Path
+) -> None:
+    """Each step and ancestor is tried once: 30 levels took 17 s (#91)."""
+    depth = 40
+    body = (
+        "<style>.n g g g g g g g g .x { fill: red }</style>"
+        f"<g{outer}>"
+        + "<g>" * depth
+        + '<path class="x" d="M0 0L1 1"/>'
+        + "</g>" * (depth + 1)
+    )
+    start = time.perf_counter()
+    (path,) = drawing(tmp_path, body).paths
+    assert time.perf_counter() - start < 5
+    assert path.fill == ((255, 0, 0) if outer else (0, 0, 0))

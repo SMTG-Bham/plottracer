@@ -116,6 +116,13 @@
   with a message that suggests `--box`. Arithmetic errors and running out of
   memory end the input that caused them, as other errors do: an
   `OverflowError` lost every other input's CSV.
+- Small inputs no longer take gigabytes of memory or minutes. An image thinner
+  than 1 to 4, such as a 1 by 500 pixel strip, is padded before OCR, which
+  enlarges an image until its shorter side is 736 pixels: the strip took 2.7
+  GB, and now takes 0.55 GB. A 200 inch SVG page, which took 3 GB, is refused
+  before it is drawn. SVG style sheets' descendant selectors over deeply
+  nested groups are matched in polynomial time: 30 levels took 17 s, and 60
+  now take a fraction of a second.
 
 ## 0.2.0 (2026-11-26)
 

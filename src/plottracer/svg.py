@@ -2,6 +2,7 @@
 
 import base64
 import binascii
+import functools
 import gzip
 import html
 import math
@@ -1112,17 +1113,24 @@ def _styled(
 def _selected(steps: Sequence[_Step], chain: Sequence[ET.Element]) -> bool:
     """Return whether a selector selects the last of a chain of elements.
 
-    The chain runs from the root to the element, each holding the next.
+    The chain runs from the root to the element, each holding the next. Each
+    pair of a number of steps and an element of the chain is tried once, so
+    that a descendant combinator over deep nesting takes polynomial time.
     """
-    *before, last = steps
-    if not last.selects(chain[-1]):
-        return False
-    if not before:
-        return True
-    holders = chain[:-1]
-    if last.child:
-        return bool(holders) and _selected(before, holders)
-    return any(_selected(before, holders[:end]) for end in range(len(holders), 0, -1))
+
+    @functools.cache
+    def selects(count: int, length: int) -> bool:
+        """Return whether the first steps select the last of the chain's first."""
+        last = steps[count - 1]
+        if not last.selects(chain[length - 1]):
+            return False
+        if count == 1:
+            return True
+        if last.child:
+            return length > 1 and selects(count - 1, length - 1)
+        return any(selects(count - 1, end) for end in range(length - 1, 0, -1))
+
+    return selects(len(steps), len(chain))
 
 
 def _visible(state: _State) -> bool:

@@ -96,6 +96,7 @@ _RAISED_SIGN = re.compile(  # a sign before a superscript digit, read full size
     r"[-+\u2212\u2010-\u2015\ufe63](?=[\u2070\u00b9\u00b2\u00b3\u2074-\u2079])"
 )
 _DIGIT = re.compile(r"\d")
+_OCR_ASPECT = 4  # an image read by OCR is padded to be at most this thin
 _ZERO = re.compile(r"[Oo]")  # a 0 misread, in a label with a digit
 _ONE = re.compile(r"[lI|](?=[\dOo.,])")  # a 1 misread, before a digit or point
 
@@ -455,6 +456,25 @@ def _engine() -> Any:
     )
 
 
+def _padded(image: Image) -> Image:
+    """Return an image to find text in, padded if it is thin, as positions stay.
+
+    OCR enlarges an image until its shorter side is 736 pixels, so a thin
+    one, such as 1 by 500 pixels, would take gigabytes. One thinner than
+    ``_OCR_ASPECT`` is padded, below and on the right, in its median colour,
+    so that its positions, from the top left, stay the same.
+    """
+    rows, columns = image.shape[:2]
+    short = math.ceil(max(rows, columns) / _OCR_ASPECT)
+    if min(rows, columns) >= short:
+        return image
+    fill = np.median(image.reshape(-1, image.shape[2]), axis=0)
+    padded = np.empty((max(rows, short), max(columns, short), image.shape[2]), np.uint8)
+    padded[...] = fill.astype(np.uint8)
+    padded[:rows, :columns] = image
+    return padded
+
+
 def _read_text(image: Image, *, flip: bool = True) -> list[_Text]:
     """Find the lines of text in an image, as ``_boxed`` gives them.
 
@@ -462,16 +482,16 @@ def _read_text(image: Image, *, flip: bool = True) -> list[_Text]:
     ``flip`` is false: then it reads each line as it lies, and one upside
     down less surely.
     """
+    height = image.shape[0]
     # The engine keeps the options of its last call, so each call gives them.
     found = _engine()(
-        cv2.cvtColor(image, cv2.COLOR_RGB2BGR),
+        cv2.cvtColor(_padded(image), cv2.COLOR_RGB2BGR),
         use_det=True,
         use_cls=flip,
         return_word_box=False,
     )
     if found.boxes is None:
         return []
-    height = image.shape[0]
     return [
         _boxed(text, box, float(score), height)
         for box, text, score in zip(found.boxes, found.txts, found.scores, strict=True)
@@ -546,15 +566,15 @@ def _read_words(image: Image) -> list[_Text]:
     but then give its words where they would lie turned, the first last; so
     here it reads each line as it lies, and one upside down less surely.
     """
+    height = image.shape[0]
     found = _engine()(
-        cv2.cvtColor(image, cv2.COLOR_RGB2BGR),
+        cv2.cvtColor(_padded(image), cv2.COLOR_RGB2BGR),
         use_det=True,
         use_cls=False,
         return_word_box=True,
     )
     if found.boxes is None:
         return []
-    height = image.shape[0]
     return [
         _boxed(word, box, float(score), height)
         for words, score in zip(found.word_results, found.scores, strict=True)
