@@ -10,9 +10,11 @@ import struct
 from pathlib import Path
 
 import cv2
+import matplotlib as mpl
 import numpy as np
 import numpy.typing as npt
 import pytest
+from matplotlib.figure import Figure
 
 from plottracer.cli import main
 from plottracer.postscript import load_postscript
@@ -300,3 +302,47 @@ def test_postscript_cannot_reach_files_in_the_temporary_directory(
         load_postscript(source)
     assert not copy.exists()
     assert other.read_text() == "keep"
+
+
+def _type3_figure(path: Path, ylabel: str) -> None:
+    """Save a matplotlib figure as EPS with its default Type 3 fonts."""
+    figure = Figure(figsize=(4, 3), layout="constrained")
+    axes = figure.subplots()
+    x = np.linspace(0, 2 * np.pi, 200)
+    axes.plot(x, 3 * np.sin(x))
+    axes.set_xlabel("Signal-to-noise ± 1 (it's µs²)")
+    axes.set_ylabel(ylabel)
+    with mpl.rc_context({"ps.fonttype": 3}):
+        figure.savefig(path)
+
+
+@pytest.mark.usefixtures("ghostscript")
+def test_reads_text_in_matplotlibs_type3_fonts(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Ghostscript's text map did not fit their codes, so 1 read as a control (#80)."""
+    path = tmp_path / "type3.eps"
+    _type3_figure(path, "Énergie (Å)")
+
+    assert main([str(path)]) == 0
+    captured = capsys.readouterr()
+    assert 'x-axis "Signal-to-noise ± 1 (it\'s μs²)" with ticks at 0, 1, 2' in (
+        captured.err
+    )
+    assert 'y-axis "Énergie (Å)" with ticks at -3, -2, -1, 0, 1, 2, 3' in captured.err
+
+
+@pytest.mark.usefixtures("ghostscript")
+def test_warns_of_text_in_fonts_that_cannot_be_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Glyphs that Latin-1 lacks, and Ghostscript cannot name, read as controls."""
+    path = tmp_path / "greek.eps"
+    _type3_figure(path, "ΔT (K)")
+
+    assert main([str(path)]) == 0
+    err = capsys.readouterr().err
+    assert "is in a font whose characters cannot all be read, as the ? in '?T (K)'" in (
+        err
+    )
+    assert "ps.fonttype = 42" in err

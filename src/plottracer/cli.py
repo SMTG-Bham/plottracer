@@ -1454,9 +1454,13 @@ def _digitize_drawing(arguments: argparse.Namespace) -> list[_Table]:
             drawing = load_svg(arguments.image, arguments.box)
     else:
         load = load_pdf if arguments.kind == "pdf" else load_postscript
-        drawing = load(
-            arguments.image, arguments.page or 1, arguments.box, figure=arguments.figure
-        )
+        with _warnings_printed("", arguments.record):
+            drawing = load(
+                arguments.image,
+                arguments.page or 1,
+                arguments.box,
+                figure=arguments.figure,
+            )
     entries = pdf_legend(drawing)
     calibrated = arguments.points or arguments.axes_from
     panels = legend_panels(drawing) if entries and not calibrated else []

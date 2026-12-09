@@ -165,6 +165,13 @@
   for a bar as wide as the plot. The colour along the top is now the
   background only if it covers both ends of the top too, as a fill behind the
   plot does.
+- EPS and PostScript files that matplotlib writes with its default Type 3
+  fonts are read. No tick label could be read from them, as Ghostscript's map
+  from their codes to text was for other codes, so 1 read as a control
+  character. Each such font is now encoded as Latin-1 before converting, which
+  reads digits, minus signs and other Latin-1 characters as matplotlib's
+  TrueType fonts (`ps.fonttype = 42`) do; text still unreadable, such as Δ, is
+  named in a warning that suggests that setting.
 
 ## 0.2.0 (2026-11-26)
 

@@ -7,7 +7,7 @@ from unittest.mock import patch
 import pytest
 from matplotlib.figure import Figure
 
-from plottracer.postscript import load_postscript
+from plottracer.postscript import _reencoded, load_postscript
 
 
 def test_illustrator_placeholder(tmp_path: Path) -> None:
@@ -42,3 +42,34 @@ def test_conversion_failure(
         load_postscript(source)
     assert not run.call_args.kwargs["cwd"].exists()
     assert source.read_bytes() == contents
+
+
+@pytest.mark.parametrize(
+    ("names", "expected"),
+    [
+        # The hyphen moves to its ASCII code, the straight quote too, and a
+        # glyph without a Latin-1 code goes to a code Latin-1 leaves out.
+        (
+            b"/one /hyphen /quotesingle /alpha",
+            b" dup 45 /hyphen put dup 39 /quotesingle put dup 128 /alpha put",
+        ),
+        # Not where the minus and the right quote of Latin-1 are needed.
+        (
+            b"/hyphen /minus /quotesingle /quoteright",
+            b" dup 128 /quotesingle put",
+        ),
+    ],
+)
+def test_reencodes_matplotlibs_type3_fonts(names: bytes, expected: bytes) -> None:
+    font = b"/FontType 3 def\n/Encoding [" + names + b"] def\n"
+    assert _reencoded(font) == (
+        b"/FontType 3 def\n/Encoding ISOLatin1Encoding 256 array copy"
+        + expected
+        + b" def\n"
+    )
+
+
+def test_leaves_type3_fonts_with_too_many_glyphs_to_encode() -> None:
+    names = b" ".join(b"/uni%04X" % code for code in range(0x391, 0x391 + 50))
+    font = b"/FontType 3 def\n/Encoding [" + names + b"] def\n"
+    assert _reencoded(font) == font

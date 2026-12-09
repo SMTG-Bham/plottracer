@@ -1351,8 +1351,12 @@ header supplies a bounding box, Ghostscript crops to it. Manual calibration
 and crop coordinates start at the bottom-left of the resulting page, in points.
 Automatic calibration needs readable tick labels. Some exporters turn labels
 into outlines or use fonts without usable character mappings. In that case,
-use `-p` and `-l` for manual calibration. When exporting from Matplotlib,
-`matplotlib.rcParams["ps.fonttype"] = 42` can preserve readable labels.
+use `-p` and `-l` for manual calibration. Matplotlib's default Type 3
+fonts are read: plottracer encodes them as Latin-1 before converting, so
+that their digits, minus signs, µ, ° and other Latin-1 characters read as
+they should. Characters outside Latin-1, such as Δ, may still not read, and
+a warning names the text that holds them;
+`matplotlib.rcParams["ps.fonttype"] = 42` keeps every character readable.
 
 PDF-compatible Illustrator files go directly to the PDF reader. For files
 containing only Illustrator's private editing data, resave from Illustrator
