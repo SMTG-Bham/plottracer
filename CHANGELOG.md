@@ -216,6 +216,10 @@
 - An untitled y-axis on the right whose tick labels carry a unit is named
   after it too: a second y-axis as y2 (Hz), and a y-axis labelled only on the
   right as y (Hz).
+- A legend label without letters, such as a year, beside a marker key is read
+  again: a marker stands in for a long key when it is about as tall as it is
+  wide and in a column with another entry's key, which keeps tick labels
+  beside their tick marks out.
 
 ## 0.2.0 (2026-11-26)
 

@@ -3177,3 +3177,24 @@ def test_reads_a_y_axis_with_units_beside_a_plain_second_y_axis(
     err = capsys.readouterr().err
     assert 'y-axis "y (Hz)" with ticks at 1000, 2000, 3000' in err
     assert "right y-axis with ticks at 10, 20, 30" in err
+
+
+@pytest.mark.parametrize("suffix", ["png", "pdf", "svg"])
+def test_reads_numbered_legend_entries_with_marker_keys(
+    suffix: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A year beside a marker, short as tick marks are, is a legend's entry (#87)."""
+    figure = Figure(figsize=(6.4, 4), dpi=100)
+    axes = figure.subplots()
+    x = np.linspace(0, 10, 12)
+    axes.plot(x, np.sin(x) + 2, color="C0", label="model")
+    axes.plot(x, np.cos(x) + 2, "o", color="C1", label="2019")
+    axes.legend(loc="upper right")
+    path = tmp_path / f"markers.{suffix}"
+    figure.savefig(path)
+
+    assert main([str(path), "-n", "2", "-o", str(tmp_path / "out.csv")]) == 0
+    assert (
+        "legend (in this plot): model = -c 1f77b4, 2019 = -c ff7f0e\n"
+        in capsys.readouterr().err
+    )

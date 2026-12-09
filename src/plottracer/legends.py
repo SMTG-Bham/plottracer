@@ -18,6 +18,7 @@ _MIN_SCORE = 0.65
 _MIN_UNIFORM = 0.85  # fraction of the sampled legend width in one ink
 _NUMBERED = 3  # a column of this many keys labelled with numbers is a legend
 _LONG_KEY = 1.0  # times as long as its row is tall, unlike a tick mark
+_SQUARE_KEY = 0.5  # as tall as this times its width, as a marker is, unlike a tick mark
 
 
 @dataclass(frozen=True)
@@ -44,8 +45,10 @@ def grouped(entries: list[Entry]) -> list[Entry]:
     """Retain aligned entries in reading order.
 
     A label without a letter, such as a number, is a legend's only if its
-    key is ``_LONG_KEY`` times as long as its row is tall, or longer, as
-    tick labels beside their tick marks have short ones, and it is aligned
+    key is ``_LONG_KEY`` times as long as its row is tall, or longer, or is
+    a marker, at least ``_SQUARE_KEY`` times as tall as it is wide, in a
+    column with another entry's key, as tick labels beside their tick marks
+    have short, flat keys, or ones off the legend's column, and it is aligned
     with one with a letter, or is one of a column of ``_NUMBERED`` or more
     such labels; and not if it lies over another's key, as one that OCR read
     as text does, such as -0- for a line with a circle marker.
@@ -54,7 +57,16 @@ def grouped(entries: list[Entry]) -> list[Entry]:
         a for a in entries if any(a.key != b.key and _aligned(a, b) for b in entries)
     ]
     lettered = [a for a in kept if not _numbered(a)]
-    long = [a for a in kept if _numbered(a) and a.width >= _LONG_KEY * _em(a)]
+
+    def keyed(a: Entry) -> bool:
+        if a.width >= _LONG_KEY * _em(a):
+            return True
+        stacked = any(
+            b.key != a.key and abs(a.key[0] - b.key[0]) <= _em(a) for b in kept
+        )
+        return a.height >= _SQUARE_KEY * a.width and stacked
+
+    long = [a for a in kept if _numbered(a) and keyed(a)]
 
     def labelled(a: Entry) -> bool:
         if not _numbered(a):
