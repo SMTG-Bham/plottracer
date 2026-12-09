@@ -1430,7 +1430,8 @@ def _digitize_drawing(arguments: argparse.Namespace) -> list[_Table]:
     the page read, ``PREVIEW_SCALE`` pixels to the point.
     """
     if arguments.kind == "svg":
-        drawing = load_svg(arguments.image, arguments.box)
+        with _warnings_printed("", arguments.record):
+            drawing = load_svg(arguments.image, arguments.box)
     else:
         load = load_pdf if arguments.kind == "pdf" else load_postscript
         drawing = load(

@@ -100,6 +100,14 @@
   legend label are written as `data 1` and `data 2`, with a message. Headers
   such as `Value,Value` and `series,series,…` were written, and two curves
   with one label could not be told apart.
+- An SVG file's `<image>` is read from a file only if it is a regular file in
+  the SVG file's folder, or below it, of at most 64 MiB. Others are left out
+  with a warning. Images were read from any path, so a crafted SVG could pull
+  any image on the disk into the CSV and preview, and one that named
+  `/dev/zero` or a pipe exhausted memory or hung. Ghostscript runs with its
+  temporary directory set to a private one, as `-dSAFER` gives PostScript
+  access to it: with `TMPDIR` unset, a PostScript file could read, write and
+  delete files anywhere in `/tmp`.
 
 ## 0.2.0 (2026-11-26)
 

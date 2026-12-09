@@ -7,7 +7,9 @@ import html
 import math
 import os
 import re
+import stat
 import unicodedata
+import warnings
 import xml.etree.ElementTree as ET
 import zlib
 from collections import Counter
@@ -1597,8 +1599,9 @@ def _atom(tokens: list[str]) -> str:
 def _decoded(href: str, folder: Path) -> npt.NDArray[Any] | None:
     """Return the pixels of an image given as a data URI or a file, or None.
 
-    A file is named relative to ``folder``, and a URL of another kind, such
-    as a web address, gives None, as does anything that is not an image.
+    A file is named relative to ``folder``, and read as ``_image_file``
+    reads it. A URL of another kind, such as a web address, gives None, as
+    does anything that is not an image.
     """
     if href.startswith("data:"):
         header, _, payload = href.partition(",")
@@ -1611,16 +1614,49 @@ def _decoded(href: str, folder: Path) -> npt.NDArray[Any] | None:
         except binascii.Error:
             return None
     elif href and not urlsplit(href).scheme:
-        try:
-            data = (folder / unquote(href)).read_bytes()
-        except OSError:
-            return None
+        data = _image_file(unquote(href), folder) or b""
     else:
         return None
     if not data:
         return None
     pixels = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_UNCHANGED)
     return None if pixels is None else np.asarray(pixels)
+
+
+def _image_file(name: str, folder: Path) -> bytes | None:
+    """Return the bytes of an image file named relative to ``folder``, or None.
+
+    Only a regular file in the folder, or below it, of at most ``_MAX_SIZE``
+    bytes is read, so that an SVG file cannot pull in images from elsewhere
+    on the disk, or read a device or pipe, which never ends. Any other is
+    left out with a warning; a missing file is left out silently.
+    """
+    path = folder / name
+    try:
+        resolved = path.resolve()
+        if not resolved.is_relative_to(folder.resolve()):
+            reason = "it lies outside the SVG file's folder"
+        else:
+            # Opened without waiting, as a pipe would wait for a writer.
+            flags = (
+                os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+            )
+            descriptor = os.open(resolved, flags)
+            try:
+                status = os.fstat(descriptor)
+                if not stat.S_ISREG(status.st_mode):
+                    reason = "it is not a regular file"
+                elif status.st_size > _MAX_SIZE:
+                    reason = f"it is larger than {_MAX_SIZE // 2**20} MiB"
+                else:
+                    with os.fdopen(descriptor, "rb", closefd=False) as file:
+                        return file.read(_MAX_SIZE) or None
+            finally:
+                os.close(descriptor)
+    except OSError, RuntimeError:
+        return None
+    warnings.warn(f"left out the image {name!r}, as {reason}", stacklevel=2)
+    return None
 
 
 def _on_white(pixels: npt.NDArray[Any], opacity: float) -> Image:

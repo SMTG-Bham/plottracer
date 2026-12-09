@@ -1400,7 +1400,9 @@ image in `rasterised.svg` as closely as in `rasterised.pdf`.
   paints in its first colour.
 - Images, given as data URIs or as files beside the SVG file, are traced as in
   a PDF file, placed and turned as they are shown: matplotlib draws them
-  upside down and turns them over.
+  upside down and turns them over. An image file must be a regular file in
+  the SVG file's folder, or below it, of at most 64 MiB; others, such as
+  `../secret.png` or `/dev/zero`, are left out with a warning.
 - The preview is drawn by plottracer itself, with OpenCV: the paths, the
   images and the text, in a font of its own.
 - Files that declare XML entities are refused, as their entities can expand

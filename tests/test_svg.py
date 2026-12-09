@@ -2,6 +2,7 @@
 
 import base64
 import gzip
+import os
 import re
 import time
 from collections.abc import Callable
@@ -1244,3 +1245,49 @@ def test_reads_svg_files_without_the_pdf_extra(tmp_path: Path) -> None:
 
     assert len(curves(found)[0]) == 4
     assert render_svg(found).shape == (600, 800, 3)
+
+
+def test_reads_image_files_only_in_the_svg_files_folder(tmp_path: Path) -> None:
+    """An SVG cannot pull in other files, or hang on a device or pipe (#98)."""
+    pixels = np.zeros((3, 4, 3), dtype=np.uint8)
+    folder = tmp_path / "figure"
+    (folder / "sub").mkdir(parents=True)
+    cv2.imwrite(str(tmp_path / "secret.png"), pixels)
+    cv2.imwrite(str(folder / "sub" / "inside.png"), pixels)
+    os.mkfifo(folder / "pipe.png")
+    (folder / "linked.png").symlink_to(tmp_path / "secret.png")
+    refused = {
+        "../secret.png": "outside the SVG file's folder",
+        str(tmp_path / "secret.png"): "outside the SVG file's folder",
+        "linked.png": "outside the SVG file's folder",
+        "/dev/zero": "outside the SVG file's folder",
+        "pipe.png": "not a regular file",
+        "sub": "not a regular file",
+    }
+    for href, reason in refused.items():
+        body = f'<image width="10" height="10" href="{href}"/>'
+        with pytest.warns(UserWarning, match=reason):
+            assert not drawing(folder, body).pictures
+    body = '<image width="10" height="10" href="sub/inside.png"/>'
+    assert len(drawing(folder, body).pictures) == 1
+
+
+def test_leaves_out_image_files_larger_than_an_svg_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    noise = np.random.default_rng(0).integers(0, 256, (200, 200, 3), dtype=np.uint8)
+    cv2.imwrite(str(tmp_path / "big.png"), noise)
+    monkeypatch.setattr(svg_module, "_MAX_SIZE", 2**16)  # more than the SVG file
+    with pytest.warns(UserWarning, match="larger than 0 MiB"):
+        assert not drawing(tmp_path, '<image href="big.png"/>').pictures
+
+
+def test_svg_image_warnings_are_printed_by_the_command(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = write_svg(tmp_path / "plot.svg", '<image href="/dev/zero"/>')
+    points = ["-p", "0,0", "-p", "1,0", "-p", "0,1"]
+    main([str(path), *points, "-l", "0,0", "-l", "10,0", "-l", "0,10"])
+    assert "plottracer: left out the image '/dev/zero', as it lies outside" in (
+        capsys.readouterr().err
+    )

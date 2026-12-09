@@ -75,6 +75,14 @@ def _convert(source: Path) -> bytes:
                     "input.ps",
                 ],
                 cwd=root,
+                # -dSAFER lets PostScript use the temporary directory, which
+                # is all of /tmp unless TMPDIR says otherwise: keep it here.
+                env={
+                    **os.environ,
+                    "TMPDIR": directory,
+                    "TEMP": directory,
+                    "TMP": directory,
+                },
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,

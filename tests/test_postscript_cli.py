@@ -15,6 +15,7 @@ import numpy.typing as npt
 import pytest
 
 from plottracer.cli import main
+from plottracer.postscript import load_postscript
 
 EXAMPLES = Path(__file__).parents[1] / "examples"
 # Fractional page coordinates make raster tracing an observable regression.
@@ -274,3 +275,28 @@ def test_explains_how_to_export_unsupported_illustrator_data(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "Create PDF Compatible File" in captured.err
+
+
+@pytest.mark.usefixtures("ghostscript")
+def test_postscript_cannot_reach_files_in_the_temporary_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """-dSAFER allows the temporary directory, which is kept private (#98)."""
+    monkeypatch.delenv("TMPDIR", raising=False)
+    victim = tmp_path / "victim.txt"
+    victim.write_text("secret")
+    other = tmp_path / "other.txt"
+    other.write_text("keep")
+    copy = tmp_path / "copy.txt"
+    source = tmp_path / "reach.ps"
+    source.write_text(
+        "%!PS\n"
+        f"({victim}) (r) file 100 string readstring pop\n"
+        f"({copy}) (w) file exch writestring\n"
+        f"({other}) deletefile\n"
+        "showpage\n"
+    )
+    with pytest.raises(ValueError, match="Ghostscript could not convert"):
+        load_postscript(source)
+    assert not copy.exists()
+    assert other.read_text() == "keep"
