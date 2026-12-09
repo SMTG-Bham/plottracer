@@ -204,8 +204,8 @@
   in.
 - A row of legend labels with units below the plot, such as 100 K, 200 K and
   300 K, is no longer read as the x-axis's tick labels. Labels with SI
-  prefixes or units count for an axis only where there is no row or column of
-  plain numbers.
+  prefixes or units count as the x-axis's only where there is no row of plain
+  numbers.
 - A right y-axis's tick label beside its short tick mark, near a legend, is no
   longer read as a legend entry. A label without letters now needs a long key
   to be an entry, even when it is aligned with entries labelled in words.
