@@ -3032,3 +3032,25 @@ def test_refuses_images_too_large_for_the_memory_available(
     err = capsys.readouterr().err
     assert status == int(refused)
     assert ("out of memory: the image is 640 by 400 pixels" in err) == refused
+
+
+@pytest.mark.parametrize("suffix", ["png", "pdf"])
+def test_reads_years_at_uneven_steps_as_a_linear_axis(
+    suffix: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """They were read as logarithmic, as in line too over so narrow a range (#99)."""
+    figure = Figure(figsize=(6.4, 4), dpi=100)
+    axes = figure.subplots()
+    years = [2001, 2004, 2008, 2015]
+    axes.plot(years, [3, 5, 2, 6])
+    axes.set_xticks(years)
+    path = tmp_path / f"years.{suffix}"
+    figure.savefig(path)
+
+    assert main([str(path)]) == 0
+    captured = capsys.readouterr()
+    assert "plottracer: x-axis with ticks at 2001, 2004, 2008, 2015\n" in captured.err
+    rows = list(csv.DictReader(captured.out.splitlines()))
+    x = np.array([float(row["x"]) for row in rows])
+    y = np.array([float(row["y"]) for row in rows])
+    np.testing.assert_allclose(np.interp(years, x, y), [3, 5, 2, 6], atol=0.04)

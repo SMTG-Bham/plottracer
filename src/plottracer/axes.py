@@ -1346,9 +1346,11 @@ def _in_line(
     The values are taken on a linear scale and on a logarithmic one, and the
     scale on which more labels are in line wins, the linear one in a tie. On
     the linear scale, labels in line count only if they take the even steps
-    that most do. The ink shows which labels have superscripts, or None if
-    their texts show them, as those of a PDF do, and ``height`` is the usual
-    height of a label.
+    that most do, unless all those in line on the logarithmic scale are in
+    line on the linear one too, as labels at uneven steps over a narrow
+    range, such as the years 2001, 2004, 2008 and 2015, are. The ink shows
+    which labels have superscripts, or None if their texts show them, as
+    those of a PDF do, and ``height`` is the usual height of a label.
 
     Returns:
         The labels in line, by position, their values, and whether the scale
@@ -1363,12 +1365,17 @@ def _in_line(
     pixels = np.array([position(label) for label in labels])
     values = _values(labels, ink, height)
     tolerance = _TICK_TOLERANCE * np.median(np.diff(pixels))
-    linear = _most_in_line(pixels, values, tolerance)
+    in_line = _most_in_line(pixels, values, tolerance)
+    linear = in_line
     if np.count_nonzero(linear) >= MIN_TICKS:
         linear = _evenly_stepped(pixels, values, linear)
     exponents = np.log10(values, out=np.full_like(values, np.nan), where=values > 0)
     logarithmic = _most_in_line(pixels, exponents, tolerance)
     log = bool(np.count_nonzero(logarithmic) > np.count_nonzero(linear))
+    if log and not np.any(logarithmic & ~in_line):
+        # In line on both scales, as values over a narrow range are, but at
+        # uneven steps, as the years of data can be: linear, at those steps.
+        log, linear = False, in_line
     best = logarithmic if log else linear
     if np.count_nonzero(best) < MIN_TICKS:
         msg = (

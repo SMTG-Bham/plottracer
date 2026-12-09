@@ -191,6 +191,10 @@
   with an alpha channel, as matplotlib saves, are loaded without floating-
   point copies, so such an image is refused in a second rather than after
   filling gigabytes.
+- Tick labels at uneven steps over a narrow range, such as the years 2001,
+  2004, 2008 and 2015 of a time series, are read as a linear axis. They were
+  read as a logarithmic one, as a linear axis's labels count only at even
+  steps, while over so narrow a range their logarithms are in line too.
 
 ## 0.2.0 (2026-11-26)
 
