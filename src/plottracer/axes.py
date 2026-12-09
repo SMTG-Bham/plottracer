@@ -1267,18 +1267,36 @@ def _lowest_row(numbers: Sequence[_Text]) -> list[_Text]:
     out: they are y-axis tick labels, though the lowest may lie level with
     the row, and be in line with it, as 0 at the corner where both axes
     start at 0 is. But if no row is found without them, they are kept, as
-    the x-axis tick labels may be written up or down too. Numbers with an SI
-    prefix or a unit, such as 1 kHz, count only if no row is found without
-    them either, as a legend's labels, such as 100 K, may lie below the
-    plot in a row of their own.
+    the x-axis tick labels may be written up or down too. A lowest row with
+    an SI prefix or a unit in its numbers, such as a legend's 100 K, 200 K
+    and 300 K below the plot, gives way to the next row of plain numbers up
+    if all the other numbers lie above that, as the y-axis tick labels lie
+    above the x-axis's, but not above a legend's inside the plot.
     """
     across = [text for text in numbers if abs(text.slant) != _SIDEWAYS]
-    plain = [text for text in across if _plain_number(text)]
-    for texts in (plain, across, numbers):
+    for texts in (across, numbers):
         rows = [row for row in _groups(texts, lambda t: t.y) if len(row) >= MIN_TICKS]
         if rows:
-            return rows[0]
+            return _above_units(rows, texts)
     raise _NoTicksError("x")
+
+
+def _above_units(rows: Sequence[list[_Text]], texts: Sequence[_Text]) -> list[_Text]:
+    """Return the x-axis tick labels of rows of numbers, the lowest first.
+
+    They are the lowest row, unless it has numbers with units and the next
+    row of plain numbers up has all the other numbers above its bottom, as
+    ``_lowest_row`` says.
+    """
+    lowest, *higher = rows
+    if all(map(_plain_number, lowest)):
+        return lowest
+    row = next((row for row in higher if all(map(_plain_number, row))), None)
+    if row is None:
+        return lowest
+    floor = min(text.bottom for text in row)
+    others = [text for text in texts if text not in {*lowest, *row}]
+    return row if all(text.y > floor for text in others) else lowest
 
 
 def _above(texts: Iterable[_Text], row: Sequence[_Text]) -> list[_Text]:

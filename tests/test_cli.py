@@ -3224,3 +3224,41 @@ def test_a_legend_below_the_plot_does_not_title_the_x_axis(
     assert main([str(path), "-n", "3"]) == 0
     header = capsys.readouterr().out.splitlines()[0]
     assert header == f"series,{title or 'x'},y"
+
+
+@pytest.mark.parametrize("suffix", ["png", "pdf"])
+@pytest.mark.parametrize("above", ["legend", "top axis"])
+def test_reads_an_x_axis_with_units_below_a_row_of_plain_numbers(
+    above: str, suffix: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A legend of years in the plot, or a plain top axis, is not the x-axis (#97).
+
+    Unlike the plain x-axis above a legend below the plot, they have y-axis
+    tick labels below them.
+    """
+    figure = Figure(figsize=(6.4, 4), dpi=100, layout="constrained")
+    axes = figure.subplots()
+    x = np.linspace(1000, 9000, 200)
+    if above == "legend":
+        for offset, label in enumerate(["2019", "2020", "2021"]):
+            axes.plot(x, np.sin(x / 1000) + offset, label=label)
+        axes.legend(ncol=3, loc="upper center")
+        axes.set_ylim(-1.5, 5)
+    else:
+
+        def kilo(values: npt.ArrayLike) -> npt.ArrayLike:
+            return np.divide(values, 1000)
+
+        def units(values: npt.ArrayLike) -> npt.ArrayLike:
+            return np.multiply(values, 1000)
+
+        # Above 0, as matplotlib 3.10's PDFs lose the minus signs (#103).
+        axes.plot(x, np.sin(x / 1000) + 2)
+        axes.secondary_xaxis("top", functions=(kilo, units))
+    axes.xaxis.set_major_formatter(ticker.EngFormatter(unit="Hz"))
+    path = tmp_path / f"hz.{suffix}"
+    figure.savefig(path)
+
+    count = "3" if above == "legend" else "1"
+    assert main([str(path), "-n", count, "-o", str(tmp_path / "out.csv")]) == 0
+    assert 'x-axis "x (Hz)" with ticks at 1000, 2000' in capsys.readouterr().err
