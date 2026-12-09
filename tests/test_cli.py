@@ -2685,8 +2685,9 @@ def test_names_in_the_csv_are_distinct(
     figure = Figure(figsize=(6.4, 4.8))
     axes = figure.subplots()
     x = np.linspace(0, 10, 200)
+    # Above 0, as matplotlib 3.10's PDFs lose minus signs, which is refused.
     for label, function in zip(labels, (np.sin, np.cos), strict=False):
-        axes.plot(x, function(x), label=label)
+        axes.plot(x, function(x) + 2, label=label)
     if labels[0]:
         axes.legend()
     axes.set_xlabel(titles[0])
