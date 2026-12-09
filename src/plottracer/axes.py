@@ -403,7 +403,7 @@ def _fit_axes(image: Image, texts: list[_Text], ink: npt.NDArray[np.uint8]) -> A
         end = _line_end(ink[row] > 0, origin[0])
     reach = end + _RIGHT_REACH * height if y_line is not None else math.inf
     beside = [_without_tick(number, end, image) for number in numbers]
-    right = _right_column(beside, (end, reach), calibration, ink, height)
+    right = _right_column(beside, (end, reach), calibration, _contrast(image), height)
     top = max(label.top for label in y_labels)
     if x_line is not None:
         top = max(top, _line_end(ink[::-1, round(x_line - 0.5)] > 0, origin[1]))
@@ -1789,6 +1789,19 @@ def _right_column(
     if np.allclose(left, values, atol=_TICK_TOLERANCE * np.ptp(values)):
         return None
     return labels, values, log
+
+
+def _contrast(image: Image) -> npt.NDArray[np.uint8]:
+    """Return the ink of an image as what differs from its background colour.
+
+    That is ``_FAINT_LINE`` levels or more from the median of every
+    ``_SAMPLES``-th pixel, which keeps light colours, such as the orange of a
+    second y-axis's labels, that Otsu's method, as ``ink_mask`` uses, can
+    take for background, and so keeps the raised exponents of their powers.
+    """
+    background = np.median(image.reshape(-1, 3)[::_SAMPLES], axis=0)
+    ink = np.max(np.abs(image - background), axis=2) > _FAINT_LINE
+    return ink.astype(np.uint8) * 255
 
 
 def _without_tick(label: _Text, line: float, image: Image) -> _Text:

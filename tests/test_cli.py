@@ -2777,13 +2777,7 @@ def test_right_axes_with_coloured_tick_marks_are_read(
     figure.savefig(path)
 
     assert main([str(path), "-n", "2", "--y2", "ff7f0e"]) == 0
-    captured = capsys.readouterr()
-    if log and tuple(map(int, packages.version("matplotlib").split(".")[:2])) < (3, 11):
-        # OCR reads matplotlib 3.10's 10⁰ … 10² as 100 … 102, which do not
-        # read as powers, so the axis is named as not read.
-        assert "are not read as a second y-axis" in captured.err
-        return
-    rows = list(csv.DictReader(captured.out.splitlines()))
+    rows = list(csv.DictReader(capsys.readouterr().out.splitlines()))
     values = np.array([float(row["y2"]) for row in rows if row["y2"]])
     low, high = bounds
     if log:

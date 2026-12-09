@@ -195,6 +195,10 @@
   2004, 2008 and 2015 of a time series, are read as a linear axis. They were
   read as a logarithmic one, as a linear axis's labels count only at even
   steps, while over so narrow a range their logarithms are in line too.
+- A second y-axis's tick labels are read with ink that keeps light colours, so
+  the raised exponents of a coloured logarithmic right axis from matplotlib
+  3.10, which OCR reads as 100, 101 and 102, show its powers, and the axis is
+  read rather than named as not read in a warning.
 
 ## 0.2.0 (2026-11-26)
 
