@@ -175,8 +175,9 @@
 - Tick labels with an SI prefix, a unit or both, as matplotlib's EngFormatter
   writes them, such as 500 Hz, 1 kHz and 1.5 k, are read as numbers, scaled by
   their prefixes. They were not numbers, so an axis labelled so could not be
-  read. An axis's labels share one unit, so that stray words after numbers,
-  such as 3 cats, are not read as ticks.
+  read. The units are common SI ones, so words after numbers, such as 3 cats,
+  are not; and an axis's labels share one unit, so a label in another, such as
+  5 s among kHz, is left out.
 
 ## 0.2.0 (2026-11-26)
 
