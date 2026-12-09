@@ -1,5 +1,6 @@
 """Tests for the click windows, with OpenCV's GUI replaced by a fake."""
 
+import sys
 from collections.abc import Callable
 
 import cv2
@@ -7,6 +8,7 @@ import numpy as np
 import pytest
 
 from plottracer import Image, interactive
+from plottracer.interactive import _has_display
 
 type MouseCallback = Callable[[int, int, int, int, object], None]
 
@@ -44,6 +46,7 @@ class FakeWindow:
 def window(monkeypatch: pytest.MonkeyPatch) -> FakeWindow:
     """Replace OpenCV's window functions with a fake window."""
     fake = FakeWindow()
+    monkeypatch.setenv("DISPLAY", ":0")
     monkeypatch.setattr(cv2, "namedWindow", lambda _name: None)
     monkeypatch.setattr(cv2, "setMouseCallback", fake.set_mouse_callback)
     monkeypatch.setattr(cv2, "imshow", lambda _name, image: fake.shown.append(image))
@@ -86,3 +89,26 @@ def test_pick_points_stops_when_the_window_closes(window: FakeWindow) -> None:
     with pytest.raises(KeyboardInterrupt):
         interactive.pick_points(IMAGE, ["0,0"])
     assert window.destroyed
+
+
+@pytest.mark.parametrize("platform", ["linux", "darwin"])
+def test_pick_points_needs_a_display_on_linux(
+    platform: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without a display, Qt aborts the process, so no window is opened (#93)."""
+    monkeypatch.delenv("DISPLAY", raising=False)
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    monkeypatch.setattr(sys, "platform", platform)
+
+    def opened(_name: str) -> None:
+        raise AssertionError
+
+    monkeypatch.setattr(cv2, "namedWindow", opened)
+    if platform == "darwin":
+        assert _has_display()
+        return
+    assert not _has_display()
+    with pytest.raises(interactive.NoDisplayError, match="no display"):
+        interactive.pick_points(IMAGE, ["0,0"])
+    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-0")
+    assert _has_display()

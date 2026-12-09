@@ -650,6 +650,32 @@ def test_asks_for_missing_locations_and_prints_them(
     assert_recovers(captured.out, spectrum)
 
 
+@pytest.mark.parametrize(
+    ("arguments", "option"),
+    [
+        (SPECTRUM, "-l"),
+        ([*SERIES, "-p2", "0,0", "-p2", "10,0", "-p2", "0,1"], "-l2"),
+        ([LABELLED_PDF, *POINTS], "-l"),
+    ],
+)
+def test_missing_locations_without_a_display_name_the_option(
+    arguments: list[str],
+    option: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Qt would abort the process, so plottracer refuses first (#93)."""
+    monkeypatch.delenv("DISPLAY", raising=False)
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    monkeypatch.setattr(sys, "platform", "linux")
+
+    assert main(arguments) == 1
+    assert capsys.readouterr().err.endswith(
+        "error: no display to click reference points on; "
+        f"give their positions with {option}\n"
+    )
+
+
 def test_reads_the_axes_without_reference_points(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

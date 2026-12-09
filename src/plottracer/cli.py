@@ -1820,9 +1820,7 @@ def _click_positions(
     The page is shown ``PREVIEW_SCALE`` pixels to the point. The options are
     -l2 options instead, as ``option`` says, for the -p2 points.
     """
-    pixels = interactive.pick_points(
-        _render(drawing), [f"{x:g},{y:g}" for x, y in points]
-    )
+    pixels = _pick_points(_render(drawing), points, option)
     left, bottom = drawing.box[:2]
     positions = [
         (left + x / PREVIEW_SCALE, bottom + y / PREVIEW_SCALE) for x, y in pixels
@@ -1841,6 +1839,15 @@ def _check_locations(locations: Sequence[Point], image: Image, name: str) -> Non
             raise ValueError(msg)
 
 
+def _pick_points(image: Image, points: Sequence[Point], option: str) -> list[Point]:
+    """Ask the user to click on each point, naming ``option`` if there is no display."""
+    try:
+        return interactive.pick_points(image, [f"{x:g},{y:g}" for x, y in points])
+    except interactive.NoDisplayError as error:
+        msg = f"{error}; give their positions with {option}"
+        raise ValueError(msg) from error
+
+
 def _click_locations(
     image: Image, points: Sequence[Point], option: str = "-l"
 ) -> list[Point]:
@@ -1849,7 +1856,7 @@ def _click_locations(
     The options are -l2 options instead, as ``option`` says, for the -p2
     points.
     """
-    pixels = interactive.pick_points(image, [f"{x:g},{y:g}" for x, y in points])
+    pixels = _pick_points(image, points, option)
     options = " ".join(f"{option} {x:g},{y:g}" for x, y in pixels)
     print(f"plottracer: locations: {options}", file=sys.stderr)
     return pixels

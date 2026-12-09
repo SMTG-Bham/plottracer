@@ -119,6 +119,9 @@ options, ready to reuse for the rest of a batch of similar plots:
 plottracer: locations: -l 80.5,43.5 -l 576.5,43.5 -l 80.5,147.5
 ```
 
+On Linux without a display, such as over SSH or in a batch job, there is no
+window to click on, so plottracer stops and asks for `-l` (or `-l2`) instead.
+
 ### 3. Digitize
 
 ```bash

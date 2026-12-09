@@ -1,5 +1,7 @@
 """A window for clicking on points in an image."""
 
+import os
+import sys
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 
@@ -11,6 +13,10 @@ from .digitize import Image
 
 WINDOW = "plottracer"
 _QUIT_KEYS = {ord("q"), 27}  # q and Escape
+
+
+class NoDisplayError(ValueError):
+    """There is no display to open a window on."""
 
 
 def pick_points(image: Image, labels: Sequence[str]) -> list[Point]:
@@ -27,7 +33,12 @@ def pick_points(image: Image, labels: Sequence[str]) -> list[Point]:
     Raises:
         KeyboardInterrupt: If the user presses q or Escape or closes the
             window first.
+        NoDisplayError: If there is no display to open the window on. Without
+            one, Qt would abort the process.
     """
+    if not _has_display():
+        msg = "no display to click reference points on"
+        raise NoDisplayError(msg)
     height = image.shape[0]
     clicks: list[Point] = []
 
@@ -44,6 +55,13 @@ def pick_points(image: Image, labels: Sequence[str]) -> list[Point]:
             if not _keep_open():
                 raise KeyboardInterrupt
     return clicks
+
+
+def _has_display() -> bool:
+    """Report whether a window can be opened: always, except on X11 or Wayland."""
+    if sys.platform in {"darwin", "win32"}:
+        return True
+    return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
 
 
 @contextmanager

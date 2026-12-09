@@ -80,6 +80,10 @@
   calibrated by hand in a plot with a legend or annotations. It replays the
   recorded axes with `--axes-from`, but kept `--log` and `--log-y2`, which
   need `-p` and `-p2`, so it stopped with a usage error.
+- On Linux without a display, `-p` without `-l`, or `-p2` without `-l2`, stops
+  with `error: no display to click reference points on; give their positions
+  with -l`. Qt aborted the process instead, with a message that suggested
+  reinstalling.
 
 ## 0.2.0 (2026-11-26)
 
