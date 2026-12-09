@@ -2925,10 +2925,12 @@ def test_reads_tick_labels_with_si_prefixes_and_units(
 
     assert main([str(path)]) == 0
     captured = capsys.readouterr()
-    assert f"y-axis with ticks at {ticks}\n" in captured.err
+    assert f'y-axis "y (Hz)" with ticks at {ticks}\n' in captured.err
+    # The axis has no title, so its column is named with its labels' unit.
+    assert captured.out.startswith("x,y (Hz)\n")
     rows = np.array(
         [
-            (float(row["x"]), float(row["y"]))
+            (float(row["x"]), float(row["y (Hz)"]))
             for row in csv.DictReader(captured.out.splitlines())
         ]
     )

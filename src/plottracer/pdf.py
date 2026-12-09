@@ -43,6 +43,7 @@ from .axes import (
     _Text,
     _title,
     _transposed,
+    _unit_title,
     _with_decimal_points,
     _without_second_lines,
     _x_title,
@@ -563,8 +564,12 @@ def read_pdf_axes(drawing: Drawing) -> Axes:
     top = y_axis[2] if y_axis else max(t.top for t in y_labels)
     x_span = (origin[0], max(end, x_labels[-1].right))
     y_span = (origin[1], max(top, y_labels[-1].top))
-    x_title, x_factor = _factor(_x_title(words, x_labels, x_span))
-    y_title, y_factor = _factor(_y_title(words, y_labels, y_span))
+    x_title, x_factor = _factor(
+        _x_title(words, x_labels, x_span) or _unit_title(x_labels, "x")
+    )
+    y_title, y_factor = _factor(
+        _y_title(words, y_labels, y_span) or _unit_title(y_labels, "y")
+    )
     x_ticks = tuple(
         (float(position), (value * x_scale + x_offset) * x_factor)
         for position, value in zip(x_positions, x_values, strict=True)
@@ -747,7 +752,9 @@ def _read_right(
     right = _right_y(drawing, y_read, every, frame, height)
     words = [word for word in every if not _scaling(word)]
     x_span = (origin[0], max(end, x_labels[-1].right))
-    x_title, x_factor = _factor(_x_title(words, x_labels, x_span))
+    x_title, x_factor = _factor(
+        _x_title(words, x_labels, x_span) or _unit_title(x_labels, "x")
+    )
     x_ticks = tuple(
         (float(position), (value * x_scale + x_offset) * x_factor)
         for position, value in zip(x_positions, x_values, strict=True)

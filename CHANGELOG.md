@@ -199,6 +199,9 @@
   the raised exponents of a coloured logarithmic right axis from matplotlib
   3.10, which OCR reads as 100, 101 and 102, show its powers, and the axis is
   read rather than named as not read in a warning.
+- An x- or y-axis without a title whose tick labels carry a unit, such as 1
+  kHz, is named after it, as y (Hz), so the CSV says what unit its values are
+  in.
 
 ## 0.2.0 (2026-11-26)
 

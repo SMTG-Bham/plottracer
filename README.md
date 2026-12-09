@@ -736,6 +736,7 @@ work as before.
   P and E, and the units common SI ones, such as Hz, s, m, g, V, A, W, Pa,
   eV and B. A unit without a prefix is read as a unit, so `3 m` is 3 metres.
   An axis's labels all share one unit; labels with another are left out.
+  An axis without a title is named after it, so its column is `y (Hz)`.
 - A scale factor printed where plotting libraries put one, such as `1e-5` or
   `×10³` above the y-axis, or below the right half of the x-axis, multiplies
   that axis's tick values. Above the y-axis, it may lie beside the top half

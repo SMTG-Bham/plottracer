@@ -409,8 +409,12 @@ def _fit_axes(image: Image, texts: list[_Text], ink: npt.NDArray[np.uint8]) -> A
         top = max(top, _line_end(ink[::-1, round(x_line - 0.5)] > 0, origin[1]))
     x_span = (origin[0], max(end, x_labels[-1].right))
     y_span = (origin[1], top)
-    x_title, x_factor = _factor(_x_title(words, x_labels, x_span))
-    y_title, y_factor = _factor(_y_title(words, y_labels, y_span, image, ink))
+    x_title, x_factor = _factor(
+        _x_title(words, x_labels, x_span) or _unit_title(x_labels, "x")
+    )
+    y_title, y_factor = _factor(
+        _y_title(words, y_labels, y_span, image, ink) or _unit_title(y_labels, "y")
+    )
     x_ticks = tuple((pixel, value * x_factor) for pixel, value in x_ticks)
     y_ticks = tuple((pixel, value * y_factor) for pixel, value in y_ticks)
     axes = Axes(
@@ -1198,6 +1202,16 @@ def _number(reading: str) -> bool:
         or _POWER.fullmatch(_unsigned(reading))
         or _SI.fullmatch(reading)
     )
+
+
+def _unit_title(labels: Sequence[_Text], name: str) -> str | None:
+    """Return the title of an axis without one, as its name and its labels' unit.
+
+    That is, as ``y (Hz)`` for labels such as 1 kHz, as the CSV column names
+    the unit that its values are in; or None if the labels have no unit.
+    """
+    unit = Counter(_unit(_reading(label)) for label in labels).most_common(1)[0][0]
+    return f"{name} ({unit})" if unit else None
 
 
 def _unit(reading: str) -> str:
@@ -1990,7 +2004,9 @@ def _fit_right(
     right = _right_y(image, ink, y_axis, every, (float(x_pixels[-1]), origin[1]))
     words = [word for word in every if not _scaling(word)]
     x_span = (origin[0], max(end, x_labels[-1].right))
-    x_title, x_factor = _factor(_x_title(words, x_labels, x_span))
+    x_title, x_factor = _factor(
+        _x_title(words, x_labels, x_span) or _unit_title(x_labels, "x")
+    )
     x_ticks = tuple(
         (float(pixel), (value * x_scale + x_offset) * x_factor)
         for pixel, value in zip(x_pixels, x_values, strict=True)
