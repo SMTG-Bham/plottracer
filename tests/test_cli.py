@@ -23,6 +23,7 @@ import pytest
 from matplotlib.axes import Axes as PlotAxes
 from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.figure import Figure
+from matplotlib.ticker import FuncFormatter
 
 from plottracer import (
     Axes,
@@ -2721,3 +2722,71 @@ def test_axis_titles_never_take_the_name_of_another_column() -> None:
         "a (y) 2",
         "a (right)",
     ]
+
+
+@pytest.mark.parametrize("suffix", ["pdf", "svg", "png"])
+def test_symlog_axes_are_refused(
+    suffix: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Read as logarithmic, every value below 1 came out small and positive (#83)."""
+    figure = Figure(figsize=(6.4, 4), dpi=100)
+    axes = figure.subplots()
+    x = np.linspace(0, 10, 200)
+    axes.plot(x, 100 * np.sin(x))
+    axes.set_yscale("symlog", linthresh=1)
+    path = tmp_path / f"symlog.{suffix}"
+    figure.savefig(path)
+
+    assert main([str(path)]) == 1
+    assert "as on a symmetric logarithmic (symlog) axis, which plottracer cannot " in (
+        capsys.readouterr().err
+    )
+
+
+@pytest.mark.parametrize("log", [False, True])
+def test_right_axes_with_coloured_tick_marks_are_not_misread(
+    log: bool, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """OCR reads coloured tick marks as minus signs, or misses the axis (#82)."""
+    if log and tuple(map(int, packages.version("matplotlib").split(".")[:2])) < (3, 11):
+        pytest.skip("OCR reads matplotlib 3.10's 10⁰ … 10² otherwise; see #82")
+    figure = Figure(figsize=(6.4, 4), dpi=100)
+    axes = figure.subplots()
+    x = np.linspace(0, 10, 200)
+    axes.plot(x, np.sin(x) + 1.5, color="C0")
+    right = axes.twinx()
+    right.plot(x, 10 ** (x / 4) if log else 100 * np.cos(x) + 200, color="C1")
+    if log:
+        right.set_yscale("log")
+    right.tick_params(axis="y", colors="C1")
+    path = tmp_path / "twin.png"
+    figure.savefig(path)
+
+    status = main([str(path), "-n", "2"])
+    err = capsys.readouterr().err
+    if log:
+        assert status == 0
+        assert "are not read as a second y-axis, so every curve is written" in err
+    else:
+        assert status == 1
+        assert "would be in line with the others if their signs were turned" in err
+        assert "give the axis's reference points with -p2" in err
+
+
+@pytest.mark.parametrize("suffix", ["pdf", "png"])
+def test_tick_labels_that_lost_their_minus_signs_are_refused(
+    suffix: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """As matplotlib 3.10's PDFs lose them, reversing the axis (#78)."""
+    figure = Figure(figsize=(4, 3), dpi=100)
+    axes = figure.subplots()
+    x = np.linspace(0, 2 * np.pi, 200)
+    axes.plot(x, np.sin(x))
+    axes.yaxis.set_major_formatter(FuncFormatter(lambda value, _: f"{abs(value):.1f}"))
+    path = tmp_path / f"sine.{suffix}"
+    figure.savefig(path)
+
+    assert main([str(path)]) == 1
+    assert "y-axis tick labels 0.5, 1 would be in line with the others if their " in (
+        capsys.readouterr().err
+    )

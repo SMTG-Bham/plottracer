@@ -696,7 +696,11 @@ work as before.
   others, such as 750 as 758, close enough to their ticks to look in line,
   and those are dropped too. An axis with fewer than three labels in line
   cannot be read, so neither can a linear axis labelled at uneven values,
-  such as 0, 273 and 373; give `-p` instead.
+  such as 0, 273 and 373; give `-p` instead. Two or more dropped labels that
+  would be in line with the rest if their signs were turned show that minus
+  signs were lost, as in PDF files from matplotlib 3.10 or older, or that
+  tick marks were read as them, so the axis is refused rather than read
+  reversed or negated.
   Logarithmic axes are read too; see [Logarithmic axes](#logarithmic-axes).
   So are reversed axes, whose values fall from left to right or from bottom
   to top, as depth often does.
@@ -892,6 +896,8 @@ above it, ending at the line, as matplotlib prints `1e7` there, applies to
 it. Its title is the text right of its labels, written upwards, as
 matplotlib writes it, downwards, as spreadsheets do, or across. A copy of
 the left y-axis on the right, with the same values, is no second axis.
+Numbers right of the plot that cannot be read as an axis are named in a
+warning, as every curve is then written in the units of the left axis.
 
 Which axis a curve is plotted against is taken, in turn, from:
 
@@ -972,6 +978,11 @@ most of the others on its axis are, so an axis whose labels all read as
 while labels really drawn as 100, 101, 102 stay linear, even if one is
 misread as a power. As on a linear axis, three labelled ticks are needed, so
 an axis labelled only at 10⁰ and 10¹ cannot be read.
+
+A symmetric logarithmic axis, as matplotlib's `symlog` scale draws it, with
+labels such as −10², −10¹, −10⁰, 0, 10⁰, 10¹, 10², cannot be read, and is
+refused with a message that names the scale, rather than read as a
+logarithmic axis from its positive labels.
 
 The plot in `examples/binary.png` is labelled with powers of two, most of
 whose superscripts OCR misses:

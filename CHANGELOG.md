@@ -123,6 +123,19 @@
   before it is drawn. SVG style sheets' descendant selectors over deeply
   nested groups are matched in polynomial time: 30 levels took 17 s, and 60
   now take a fraction of a second.
+- An axis whose dropped tick labels show that it is misread is refused, with a
+  message naming them, rather than read wrongly without a warning. Symmetric
+  logarithmic (`symlog`) axes, labelled with powers of ten around 0, were read
+  as logarithmic from their positive labels, and every value below 1 came out
+  as a small positive one. And two or more dropped labels that would be in
+  line with the rest if their signs were turned show lost minus signs, as in
+  PDF files from matplotlib 3.10 or older, whose axes were read reversed, or
+  tick marks read as minus signs, as on a right axis with coloured tick marks,
+  whose curves were written negated. Powers with a minus sign before them,
+  such as −10², are read as such.
+- Numbers right of a plot that cannot be read as a second y-axis, such as a
+  logarithmic right axis whose powers OCR misreads, are named in a warning, as
+  every curve is then written in the units of the left axis.
 - In PDF and SVG files, paths of up to three horizontal and vertical lines,
   such as axis lines drawn as one L, or an axis line with a tick mark at each
   end as d3-axis draws it, are left out as axis lines are. They were traced as

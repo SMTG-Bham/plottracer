@@ -6,6 +6,7 @@ import math
 import os
 import re
 import unicodedata
+import warnings
 from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
@@ -96,6 +97,7 @@ _RAISED_SIGN = re.compile(  # a sign before a superscript digit, read full size
     r"[-+\u2212\u2010-\u2015\ufe63](?=[\u2070\u00b9\u00b2\u00b3\u2074-\u2079])"
 )
 _DIGIT = re.compile(r"\d")
+_MISREAD_LABELS = 2  # this many left-out tick labels that show a misread axis
 _OCR_ASPECT = 4  # an image read by OCR is padded to be at most this thin
 _ZERO = re.compile(r"[Oo]")  # a 0 misread, in a label with a digit
 _ONE = re.compile(r"[lI|](?=[\dOo.,])")  # a 1 misread, before a digit or point
@@ -1161,7 +1163,18 @@ def _transposed(text: _Text) -> _Text:
 
 def _number(reading: str) -> bool:
     """Return whether a label's reading is a number or a power."""
-    return bool(_NUMBER.fullmatch(reading) or _POWER.fullmatch(reading))
+    return bool(_NUMBER.fullmatch(reading) or _POWER.fullmatch(_unsigned(reading)))
+
+
+def _unsigned(reading: str) -> str:
+    """Return a reading without the minus sign before a power or digits.
+
+    The power may be written, as -10^2, or be digits whose last is raised in
+    the ink, as OCR reads -10² as -102.
+    """
+    unsigned = reading.removeprefix("-")
+    power = _POWER.fullmatch(unsigned) or _DIGITS.fullmatch(unsigned)
+    return unsigned if unsigned != reading and power else reading
 
 
 def _decimal_comma(texts: Iterable[_Text]) -> bool:
@@ -1319,7 +1332,74 @@ def _in_line(
             "logarithmic scale"
         )
         raise ValueError(msg)
+    if name:
+        _check_dropped(pixels, values, best, name, log=log)
     return list(itertools.compress(labels, best)), values[best].tolist(), log
+
+
+class MisreadError(ValueError):
+    """Tick labels that are left out show that the others may be misread."""
+
+
+def _check_dropped(
+    pixels: npt.NDArray[np.float64],
+    values: npt.NDArray[np.float64],
+    kept: npt.NDArray[np.bool_],
+    name: str,
+    *,
+    log: bool,
+) -> None:
+    """Refuse an axis whose left-out labels show that it is misread.
+
+    Labels are left out of an axis when they are not in line with the most
+    that are, and most such are stray numbers. But labels that are all
+    powers of ten, of two exponents or more, around 0, with 0 or negative
+    ones among them, and two or more left out, are those of a symmetric
+    logarithmic (symlog) axis. And on a linear axis, ``_MISREAD_LABELS`` or
+    more left out that would be in line with the others if their signs were
+    turned show that minus signs were lost, as in a PDF whose font draws
+    them as shapes, or that tick marks were read as minus signs. Either way
+    the axis would be read wrongly.
+
+    Raises:
+        MisreadError: Naming the labels, and what they show.
+    """
+    dropped = ~kept & np.isfinite(values)
+    nonzero = values[np.isfinite(values) & (values != 0)]
+    exponents = np.log10(np.abs(nonzero))
+    if (
+        np.count_nonzero(dropped) >= _MISREAD_LABELS
+        and np.allclose(exponents, np.round(exponents))
+        and len(set(np.round(exponents))) >= _MISREAD_LABELS
+        and ((nonzero < 0).any() or (values == 0).any())
+    ):
+        msg = (
+            f"the {name}-axis tick labels {_shown(values[dropped])} are powers of "
+            "ten around 0, as on a symmetric logarithmic (symlog) axis, which "
+            "plottracer cannot read"
+        )
+        raise MisreadError(msg)
+    if log:
+        return
+    tolerance = _TICK_TOLERANCE * np.median(np.diff(pixels))
+    intercept, slope = np.polynomial.polynomial.polyfit(values[kept], pixels[kept], 1)
+    turned = np.abs(slope * -values + intercept - pixels) <= tolerance
+    odd = dropped & turned & (values != 0)
+    if np.count_nonzero(odd) < _MISREAD_LABELS:
+        return
+    option = "-p2" if name.startswith("right") else "-p"
+    msg = (
+        f"the {name}-axis tick labels {_shown(values[odd])} would be in line "
+        "with the others if their signs were turned: their minus signs may be "
+        "lost, or tick marks read as minus signs; give the axis's reference "
+        f"points with {option}"
+    )
+    raise MisreadError(msg)
+
+
+def _shown(values: npt.NDArray[np.float64]) -> str:
+    """Return tick values as a message lists them."""
+    return ", ".join(f"{value:g}" for value in values)
 
 
 def _values(
@@ -1342,6 +1422,10 @@ def _values(
     logarithmic.
     """
     readings = [_reading(label, height) for label in labels]
+    # A power may have a minus sign before it, as on a symlog axis. Digits
+    # keep their sign, as their value is the same.
+    signs = np.array([-1.0 if _unsigned(r) != r else 1.0 for r in readings])
+    readings = [_unsigned(reading) for reading in readings]
     written = [_POWER.fullmatch(reading) for reading in readings]
     raised = [
         _exponent(ink, label)
@@ -1382,7 +1466,8 @@ def _values(
             values.append(float(base) ** (sign * int(match[1])))
         else:  # a number, less any % and thousands separators
             values.append(float(_NUMBER.sub(r"\1", reading).replace(",", "")))
-    return np.array(values)
+    signed: npt.NDArray[np.float64] = np.asarray(values, dtype=np.float64) * signs
+    return signed
 
 
 def _base(reading: str, length: int) -> str | None:
@@ -1614,12 +1699,29 @@ def _right_column(
         for column in _groups(beyond, lambda text: text.left)
         if len(column) >= MIN_TICKS
     ]
-    if not columns:
-        return None
+    # Labels that reach past the line's end, as one with a tick mark read
+    # into it does, may be a second y-axis that cannot be read.
+    near = [number for number in numbers if span[0] < number.right <= span[1]]
     try:
-        labels, values, log = _in_line(columns[0], lambda t: t.y, "right", ink, height)
+        if len(beyond) < MIN_TICKS:
+            msg = "too few labels for a second y-axis"
+            raise ValueError(msg)
+        labels, values, log = _in_line(
+            columns[0] if columns else beyond, lambda t: t.y, "right y", ink, height
+        )
+    except MisreadError:
+        raise
     except ValueError:
-        return None  # not an axis
+        if len(near) < MIN_TICKS:
+            return None
+        shown = ", ".join(_reading(label, height) for label in near)
+        warnings.warn(
+            f"the numbers right of the plot, {shown}, are not read as a second "
+            "y-axis, so every curve is written in the units of the left one; "
+            "if some are plotted against the right, give it with -p2 and -l2",
+            stacklevel=2,
+        )
+        return None
     heights = np.array([[0.0, label.y] for label in labels])
     left = calibration.to_data(heights)[:, 1]
     if np.allclose(left, values, atol=_TICK_TOLERANCE * np.ptp(values)):
