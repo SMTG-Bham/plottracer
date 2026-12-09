@@ -111,6 +111,12 @@ whose values fall from left to right or from bottom to top, starts at its
 largest value, so take the corner where the axes cross rather than the
 origin, and ticks on the axis lines.
 
+The points are fitted along each axis by least squares. If one lies further
+from the line fitted through them than 5% of their span along that axis, as
+a mistyped `-l` location does, plottracer stops and names it:
+`error: the reference points disagree along the y-axis: the point 10,0 lies
+29.6 from the line fitted through them; check its location`.
+
 If you leave out `-l`, plottracer opens the image and asks you to click on each
 reference point in turn (press q to cancel). It then prints the matching `-l`
 options, ready to reuse for the rest of a batch of similar plots:

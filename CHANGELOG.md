@@ -88,6 +88,12 @@
   with a message such as `page2.json records page 2, not page 1`. It reused
   the axes of the other page or box, writing wrong values under the wrong
   title without a warning.
+- Reference points that disagree, such as a mistyped `-l` location, or points
+  on one line that cannot calibrate an axis, are refused with a message that
+  names the point furthest off. `Calibration.from_points` refuses a point that
+  lies further from the line fitted along an axis than 5% of the points' span
+  along it. A typo shifted the curve by 7% of its range, and points on one
+  line gave a constant column, without a warning.
 
 ## 0.2.0 (2026-11-26)
 

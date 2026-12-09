@@ -12,6 +12,9 @@ type Tick = tuple[float, float]
 """A labelled tick: its pixel position along the axis, and its value."""
 
 MIN_POINTS = 3
+MISFIT = 0.05
+"""The largest distance of a reference point from the fitted axis, as a share
+of the points' span along it, beyond which the points are refused."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,8 +70,10 @@ class Calibration:
             the leftmost and lowest of them.
 
         Raises:
-            ValueError: If the points do not determine both axes, or are not
-                positive on a logarithmic axis.
+            ValueError: If the points do not determine both axes, are not
+                positive on a logarithmic axis, or disagree: if one lies
+                further from the line fitted along an axis than ``MISFIT``
+                of the points' span along it, as a mistyped location does.
         """
         if len(data) != len(pixels):
             msg = f"got {len(data)} data points but {len(pixels)} pixel locations"
@@ -85,6 +90,11 @@ class Calibration:
         y_scale, y_offset = _fit_axis(
             pixel_xy[:, 1], data_xy[:, 1], "y", "points", log=y_log
         )
+        for axis, fit, log in (
+            (0, (x_scale, x_offset), x_log),
+            (1, (y_scale, y_offset), y_log),
+        ):
+            _check_agreement(data_xy, pixel_xy, axis, fit, log=log)
         origin = (float(pixel_xy[:, 0].min()), float(pixel_xy[:, 1].min()))
         return cls(x_scale, x_offset, y_scale, y_offset, origin, x_log, y_log)
 
@@ -160,3 +170,38 @@ def _fit_axis(
         raise ValueError(msg)
     offset, scale = np.polynomial.polynomial.polyfit(pixels, values, 1)
     return float(scale), float(offset)
+
+
+def _check_agreement(
+    data: npt.NDArray[np.float64],
+    pixels: npt.NDArray[np.float64],
+    axis: int,
+    fit: tuple[float, float],
+    *,
+    log: bool,
+) -> None:
+    """Refuse reference points that lie too far from the axis fitted to them.
+
+    ``fit`` is the axis's scale and offset, as ``_fit_axis`` gives them.
+
+    Raises:
+        ValueError: Naming the point furthest off, and by how far, in the
+            units of the pixel positions.
+    """
+    scale, offset = fit
+    values = np.log10(data[:, axis]) if log else data[:, axis]
+    along = pixels[:, axis]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        misfit = np.nan_to_num(
+            np.abs(values - (scale * along + offset)) / abs(scale), nan=np.inf
+        )
+    worst = int(np.argmax(misfit))
+    if misfit[worst] <= MISFIT * np.ptp(along):
+        return
+    x, y = data[worst]
+    msg = (
+        f"the reference points disagree along the {'xy'[axis]}-axis: the point "
+        f"{x:g},{y:g} lies {misfit[worst]:.3g} from the line fitted through "
+        "them; check its location"
+    )
+    raise ValueError(msg)

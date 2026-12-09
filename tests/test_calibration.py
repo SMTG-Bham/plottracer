@@ -57,6 +57,44 @@ def test_calibration_needs_points_spanning_each_axis(
         Calibration.from_points(data, pixels)
 
 
+@pytest.mark.parametrize(
+    ("data", "pixels", "message"),
+    [
+        # A mistyped location: 576,90 for 576,44.
+        (
+            [(0, 0), (10, 0), (0, 1)],
+            [(80, 44), (576, 90), (80, 147)],
+            "along the y-axis: the point 10,0 lies 29.6 from",
+        ),
+        # Points on one line, which cannot calibrate the x-axis.
+        (
+            [(0, 0), (1, 0), (0, 1)],
+            [(100, 100), (200, 200), (300, 300)],
+            "along the x-axis: the point 1,0 lies",
+        ),
+        # A repeated location.
+        (
+            [(0, 0), (1, 0), (0, 1)],
+            [(100, 100), (100, 100), (300, 300)],
+            "along the x-axis: the point 0,0 lies 200 from",
+        ),
+        # A logarithmic axis is fitted in decades.
+        (
+            [(1, 1), (10, 1), (1, 100)],
+            [(0, 0), (100, 40), (0, 150)],
+            "along the y-axis: the point 10,1 lies",
+        ),
+    ],
+)
+def test_calibration_refuses_points_that_disagree(
+    data: list[Point], pixels: list[Point], message: str
+) -> None:
+    """A mistyped location is refused rather than distorting the curve (#89)."""
+    log = data[0] == (1, 1)
+    with pytest.raises(ValueError, match=message):
+        Calibration.from_points(data, pixels, y_log=log)
+
+
 def test_calibration_fits_ticks_on_each_axis() -> None:
     x_ticks = [(80.0, 0.0), (179.0, 2.0), (278.0, 4.0)]
     y_ticks = [(44.0, 0.0), (147.0, 1.0)]
