@@ -1447,6 +1447,7 @@ def _joined(run: Sequence[_Char]) -> _Text:
         max(char.box[3] for char in inked),
         slant=base.angle,
         colour=colours.most_common(1)[0][0],
+        size=base.size,
     )
 
 

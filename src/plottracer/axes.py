@@ -41,6 +41,7 @@ _RAISED_TICK = 1.4  # a label this many times taller than usual has a tick on to
 _WRITTEN = 1.5  # words this much wider than tall run across, or taller, upwards
 _TALL = 1.2  # labels of 2 characters or more this much taller than wide run up or down
 _LINE_SPACING = 1.25  # a title's lines lie this many line heights apart or less
+_SIZE_SPACING = 1.5  # or this many font sizes, where a drawing gives them
 _WORD_SPACING = 1  # the words of a line lie this many line heights apart or less
 _TILT = 15  # labels whose characters slant this many degrees or more are slanted
 _STEEP = 75  # labels whose characters slant this many degrees or more run up or down
@@ -168,6 +169,7 @@ class _Text:
     that OCR found around it runs. OCR tilts the box of a slanted text, but
     of a short one with a raised exponent too. ``colour`` is the colour it is
     drawn in, as a drawing gives it, or None if not known, as in an image.
+    ``size`` is its font size, as a drawing gives it, or None if not known.
     """
 
     text: str
@@ -178,6 +180,7 @@ class _Text:
     score: float = 1
     slant: float = 0
     colour: Colour | None = None
+    size: float | None = None
 
     @property
     def x(self) -> float:
@@ -1159,7 +1162,15 @@ def _transposed(text: _Text) -> _Text:
     Transposed, text written upwards runs across from left to right, and the
     text nearest the y-axis tick labels on their left lies nearest them below.
     """
-    return _Text(text.text, text.bottom, text.left, text.top, text.right, text.score)
+    return _Text(
+        text.text,
+        text.bottom,
+        text.left,
+        text.top,
+        text.right,
+        text.score,
+        size=text.size,
+    )
 
 
 def _number(reading: str) -> bool:
@@ -2427,13 +2438,21 @@ def _line(texts: Sequence[_Text]) -> _Text:
         max(text.right for text in texts),
         max(text.top for text in texts),
         float(np.mean([text.score for text in texts])),
+        size=max((text.size for text in texts if text.size), default=None),
     )
 
 
 def _follows(line: _Text, before: _Text) -> bool:
-    """Return whether a line carries on a title from the line before it."""
+    """Return whether a line carries on a title from the line before it.
+
+    It lies within ``_LINE_SPACING`` times the taller line's height below, or
+    ``_SIZE_SPACING`` times its font size, if known, as a drawing's boxes run
+    tight around the glyphs, and aligned with it.
+    """
     height = max(before.top - before.bottom, line.top - line.bottom)
-    return before.y - line.y <= _LINE_SPACING * height and (
+    size = max(before.size or 0, line.size or 0)
+    spacing = max(_LINE_SPACING * height, _SIZE_SPACING * size)
+    return before.y - line.y <= spacing and (
         before.left <= line.x <= before.right or line.left <= before.x <= line.right
     )
 

@@ -2810,3 +2810,22 @@ def test_tick_labels_that_lost_their_minus_signs_are_refused(
     assert "y-axis tick labels 0.5, 1 would be in line with the others if their " in (
         capsys.readouterr().err
     )
+
+
+@pytest.mark.parametrize("suffix", ["pdf", "svg"])
+def test_reads_y_titles_of_two_lines_from_drawings(
+    suffix: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Their glyph boxes, tighter than OCR's, set the lines too far apart (#94)."""
+    figure = Figure(figsize=(6.4, 4.8), layout="constrained")
+    axes = figure.subplots()
+    x = np.linspace(0, 10, 200)
+    axes.plot(x, np.sin(x) + 2)
+    axes.set_xlabel("Photon energy\n(eV)")
+    axes.set_ylabel("Absorbance\n(arb. units)")
+    path = tmp_path / f"titled.{suffix}"
+    figure.savefig(path)
+
+    assert main([str(path)]) == 0
+    header = capsys.readouterr().out.splitlines()[0]
+    assert header == "Photon energy (eV),Absorbance (arb. units)"

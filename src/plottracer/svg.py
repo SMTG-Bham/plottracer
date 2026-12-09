@@ -80,6 +80,7 @@ _PIXELS = {  # CSS pixels, the user units of text and lines, in each unit of len
 }
 _PAGE = (300.0, 150.0)  # the size in pixels of a drawing that gives none, as in CSS
 _FONT_SIZE = 16.0  # the font size in pixels of text that gives none, as in CSS
+_GLYPH_SCALE = 100  # matplotlib scales glyph outlines by the font size over this
 _EX = 0.5  # an ex is this many font sizes
 _SUPER = 0.4  # baseline-shift: super raises text this many of its line's font sizes
 _SUB = -0.2  # and sub this many, so lowers it
@@ -694,13 +695,16 @@ class _Reader:
         in the order they are read, each after a comment that holds it. The
         line's text is the comment, with its mathtext written as plain text,
         and its box that around its glyphs, or its characters, as
-        ``_text`` places them.
+        ``_text`` places them. Its font size is that of its largest character,
+        or for glyphs, ``_GLYPH_SCALE`` times the scale of the group holding
+        them, by which matplotlib shrinks its glyphs to the font size.
         """
         if next(element.iter("text"), None) is None:
             points = self._ink(element, state.matrix, state.depth)
             matrix = state.matrix @ _transform(element.get("transform", ""))
             boxes = [_bounds(np.vstack(points))] if points else []
             slant = _angle(matrix)
+            size = _GLYPH_SCALE * math.sqrt(abs(np.linalg.det(matrix[:2, :2])))
             styles = state.styles | _inherited(_declared(element, self.sheet))
             colour = self._paint(replace(state, styles=styles), "fill", "black")
         else:
@@ -709,6 +713,7 @@ class _Reader:
             chars, self.chars[first:] = self.chars[first:], []
             boxes = [char.box for char in chars]
             slant = chars[0].angle if chars else 0
+            size = max((char.size for char in chars), default=0)
             colours = Counter(char.colour for char in chars)
             colour = colours.most_common(1)[0][0] if chars else None
         if boxes:
@@ -721,6 +726,7 @@ class _Reader:
                     max(box[3] for box in boxes),
                     slant=slant,
                     colour=colour,
+                    size=size or None,
                 )
             )
 
