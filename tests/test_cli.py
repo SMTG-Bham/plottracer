@@ -20,6 +20,7 @@ import cv2
 import numpy as np
 import numpy.typing as npt
 import pytest
+from matplotlib import ticker
 from matplotlib.axes import Axes as PlotAxes
 from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.figure import Figure
@@ -2898,3 +2899,46 @@ def test_reads_bars_hanging_from_the_top(
     values = np.array([float(row["y"]) for row in rows])
     expected = heights if inverted else -heights
     np.testing.assert_allclose(values, expected, atol=0.01 * 6)
+
+
+@pytest.mark.parametrize("suffix", ["png", "pdf", "svg"])
+@pytest.mark.parametrize(
+    ("scale", "ticks"),
+    [
+        ((1000, 9000, None), "2000, 3000, 4000, 5000, 6000, 7000, 8000"),  # 2 kHz …
+        ((0, 2000, 500), "0, 500, 1000, 1500, 2000"),  # 0 Hz, 500 Hz, 1 kHz …
+    ],
+)
+def test_reads_tick_labels_with_si_prefixes_and_units(
+    suffix: str,
+    scale: tuple[float, float, float | None],
+    ticks: str,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """As matplotlib's EngFormatter writes them, which were no numbers (#97)."""
+    low, high, step = scale  # the curve's span, and the step of the ticks, if set
+    figure = Figure(figsize=(6.4, 4), dpi=100)
+    axes = figure.subplots()
+    x = np.linspace(0, 10, 200)
+    axes.plot(x, low + (high - low) * (0.5 + 0.45 * np.sin(x)))
+    axes.yaxis.set_major_formatter(ticker.EngFormatter(unit="Hz"))
+    if step:
+        axes.set_ylim(low, high)
+        axes.yaxis.set_major_locator(ticker.MultipleLocator(step))
+    path = tmp_path / f"eng.{suffix}"
+    figure.savefig(path)
+
+    assert main([str(path)]) == 0
+    captured = capsys.readouterr()
+    assert f"y-axis with ticks at {ticks}\n" in captured.err
+    rows = np.array(
+        [
+            (float(row["x"]), float(row["y"]))
+            for row in csv.DictReader(captured.out.splitlines())
+        ]
+    )
+    expected = low + (high - low) * (0.5 + 0.45 * np.sin(rows[:, 0]))
+    # Nearly every point, as a traced image can stray at a point or two.
+    close = np.abs(rows[:, 1] - expected) <= 0.01 * (high - low)
+    assert np.mean(close) > 0.99

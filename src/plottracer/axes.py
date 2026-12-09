@@ -57,6 +57,21 @@ _NUMBER = re.compile(  # 1, -2.5, 1,000, 2.5e-3 or 10%
     r"([+-]?(?:[1-9]\d{0,2}(?:,\d{3})+(?:\.\d*)?|\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)%?",
     re.IGNORECASE,
 )
+# Engineering notation, as matplotlib's EngFormatter writes it: 1 kHz, 500 Hz
+# or 1.5 k, a number with an SI prefix, a unit, or both
+_PREFIXES = {
+    **dict(zip("yzafpn", (1e-24, 1e-21, 1e-18, 1e-15, 1e-12, 1e-9), strict=True)),
+    **dict.fromkeys("µμu", 1e-6),
+    **dict(zip("mkMGTPE", (1e-3, 1e3, 1e6, 1e9, 1e12, 1e15, 1e18), strict=True)),
+}
+_UNITS = (  # units, in an order in which none matches the start of a later one
+    "Hz|Pa|eV|Wb|Bq|Gy|Sv|bit|rad|sr|mol|lm|lx|cd|Ohm|Wh|VA|"
+    "s|m|g|V|A|W|J|N|Ω|F|H|T|K|B|b|L|l|S|C"
+)
+_SI = re.compile(
+    r"([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)"
+    rf"(?:([{''.join(_PREFIXES)}])?({_UNITS})|([{''.join(_PREFIXES)}]))"
+)
 _SWAP = str.maketrans(",.", ".,")  # decimal commas to points, and back
 _TRAILING_DASH = re.compile(r"(.*\d%?)-+")  # a tick mark after a y-axis label
 _RUN = re.compile(r"(?<=\d)(?=[+-])")  # between numbers run together
@@ -1174,8 +1189,21 @@ def _transposed(text: _Text) -> _Text:
 
 
 def _number(reading: str) -> bool:
-    """Return whether a label's reading is a number or a power."""
-    return bool(_NUMBER.fullmatch(reading) or _POWER.fullmatch(_unsigned(reading)))
+    """Return whether a label's reading is a number or a power.
+
+    A number may carry an SI prefix, a unit or both, as in 1 kHz.
+    """
+    return bool(
+        _NUMBER.fullmatch(reading)
+        or _POWER.fullmatch(_unsigned(reading))
+        or _SI.fullmatch(reading)
+    )
+
+
+def _unit(reading: str) -> str:
+    """Return the unit a label's reading gives, or an empty string if none."""
+    match = None if _NUMBER.fullmatch(reading) else _SI.fullmatch(reading)
+    return match[3] or "" if match else ""
 
 
 def _unsigned(reading: str) -> str:
@@ -1326,7 +1354,12 @@ def _in_line(
         The labels in line, by position, their values, and whether the scale
         is logarithmic.
     """
-    labels = sorted(labels, key=position)
+    units = Counter(_unit(_reading(label, height)) for label in labels)
+    unit = units.most_common(1)[0][0] if units else ""
+    labels = sorted(
+        (label for label in labels if _unit(_reading(label, height)) == unit),
+        key=position,
+    )
     pixels = np.array([position(label) for label in labels])
     values = _values(labels, ink, height)
     tolerance = _TICK_TOLERANCE * np.median(np.diff(pixels))
@@ -1476,8 +1509,13 @@ def _values(
         elif (match := together[index]) and (exponent or mostly):
             sign = exponent[1] if exponent else 1
             values.append(float(base) ** (sign * int(match[1])))
-        else:  # a number, less any % and thousands separators
+        elif _NUMBER.fullmatch(reading):  # less any % and thousands separators
             values.append(float(_NUMBER.sub(r"\1", reading).replace(",", "")))
+        else:  # a number with an SI prefix, a unit or both
+            match = _SI.fullmatch(reading)
+            assert match is not None  # noqa: S101
+            prefix = match[2] or match[4]
+            values.append(float(match[1]) * (_PREFIXES[prefix] if prefix else 1))
     signed: npt.NDArray[np.float64] = np.asarray(values, dtype=np.float64) * signs
     return signed
 

@@ -724,6 +724,12 @@ work as before.
   an en or em dash, is a minus sign, but not one joined to the axis line
   before a label right of the plot: that is a tick mark of a second y-axis,
   which OCR reads into the label where the mark is drawn in its colour.
+- Tick labels may carry an SI prefix, a unit or both, as matplotlib's
+  `EngFormatter` writes them: `500 Hz`, `1 kHz` and `1.5 k` read as 500,
+  1000 and 1500. The prefixes are y, z, a, f, p, n, µ (or u), m, k, M, G, T,
+  P and E, and the units common SI ones, such as Hz, s, m, g, V, A, W, Pa,
+  eV and B. A unit without a prefix is read as a unit, so `3 m` is 3 metres.
+  An axis's labels all share one unit; labels with another are left out.
 - A scale factor printed where plotting libraries put one, such as `1e-5` or
   `×10³` above the y-axis, or below the right half of the x-axis, multiplies
   that axis's tick values. Above the y-axis, it may lie beside the top half

@@ -172,6 +172,11 @@
   reads digits, minus signs and other Latin-1 characters as matplotlib's
   TrueType fonts (`ps.fonttype = 42`) do; text still unreadable, such as Δ, is
   named in a warning that suggests that setting.
+- Tick labels with an SI prefix, a unit or both, as matplotlib's EngFormatter
+  writes them, such as 500 Hz, 1 kHz and 1.5 k, are read as numbers, scaled by
+  their prefixes. They were not numbers, so an axis labelled so could not be
+  read. An axis's labels share one unit, so that stray words after numbers,
+  such as 3 cats, are not read as ticks.
 
 ## 0.2.0 (2026-11-26)
 

@@ -17,8 +17,10 @@ from plottracer.axes import (
     _PLAIN,
     _engine,
     _factor,
+    _in_line,
     _in_line_along,
     _merged,
+    _number,
     _padded,
     _read_sideways,
     _read_small_ticks,
@@ -26,6 +28,8 @@ from plottracer.axes import (
     _read_words,
     _split,
     _Text,
+    _unit,
+    _values,
 )
 
 EXAMPLES = Path(__file__).parents[1] / "examples"
@@ -2171,3 +2175,44 @@ def test_thin_images_are_padded_for_ocr(
     assert (result[: shape[0], : shape[1]] == image).all()
     assert (result[shape[0] :] == 200).all()
     assert (result[:, shape[1] :] == 200).all()
+
+
+@pytest.mark.parametrize(
+    ("reading", "value", "unit"),
+    [
+        ("1kHz", 1e3, "Hz"),
+        ("500Hz", 500, "Hz"),
+        ("1.5k", 1.5e3, ""),
+        ("-2.5mV", -2.5e-3, "V"),
+        ("20µs", 2e-5, "s"),
+        ("3m", 3, "m"),  # metres, rather than milli-nothing
+        ("4mm", 4e-3, "m"),
+        ("7", 7, ""),
+    ],
+)
+def test_reads_numbers_with_si_prefixes_and_units(
+    reading: str, value: float, unit: str
+) -> None:
+    label = _Text(reading, 0, 0, 30, 10)
+    assert _number(reading)
+    assert _unit(reading) == unit
+    assert _values([label], None, 10)[0] == pytest.approx(value)
+
+
+@pytest.mark.parametrize("reading", ["1st", "2nd", "3cats", "2θ"])
+def test_reads_no_numbers_from_words_after_digits(reading: str) -> None:
+    assert not _number(reading)
+
+
+def test_reads_tick_labels_of_the_column_s_unit_only() -> None:
+    # A stray 5 among labels in kHz is left out, as a word would be.
+    labels = [
+        _Text(text, 10, y, 40, y + 10)
+        for text, y in [("1kHz", 50), ("2kHz", 100), ("5", 120), ("3kHz", 150)]
+    ]
+
+    found, values, log = _in_line(labels, lambda t: t.y, "y", None, 10)
+
+    assert [label.text for label in found] == ["1kHz", "2kHz", "3kHz"]
+    assert values == [1000, 2000, 3000]
+    assert not log
