@@ -123,6 +123,10 @@
   before it is drawn. SVG style sheets' descendant selectors over deeply
   nested groups are matched in polynomial time: 30 levels took 17 s, and 60
   now take a fraction of a second.
+- In PDF and SVG files, paths of up to three horizontal and vertical lines,
+  such as axis lines drawn as one L, or an axis line with a tick mark at each
+  end as d3-axis draws it, are left out as axis lines are. They were traced as
+  the longest curve, so a plot's axes were written as its data.
 
 ## 0.2.0 (2026-11-26)
 

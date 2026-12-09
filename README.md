@@ -1262,8 +1262,10 @@ its ends.
   the last, or carries it on a little beyond, as the dashes of a line drawn
   dash by dash do. Lines straight along an axis, such as axis lines, tick
   marks, grid lines and the lines in a legend's keys, are left out, as are
-  closed shapes, such as frames, filled areas, and points hidden beyond the
-  limits of the axes.
+  paths of up to three such lines, such as axis lines drawn as one L, or as
+  d3-axis draws an axis line with a tick mark at each end, closed shapes,
+  such as frames, filled areas, and points hidden beyond the limits of the
+  axes.
 - Markers, as in scatter plots and lines with markers, give the points they
   mark, exactly: matplotlib places each marker on the page at its point. A
   colour drawn with markers gives their points, in the order they are drawn,
@@ -2061,7 +2063,8 @@ this size can still be misread, including axis titles.
   not anchored at its middle or end lies up to a few tenths of a font size
   from where it is drawn, as its characters' widths are estimated.
 - In a PDF file, lines that are straight along an axis are left out, as grid
-  lines are, so a constant curve drawn as a single horizontal line is too.
+  lines are, so a constant curve drawn as a single horizontal line is too,
+  and so is a step curve of three steps or fewer.
 - In a PDF file, a colour drawn with markers gives with `-c` and its colour
   alone only the points they mark, so a line of the same colour, such as a
   fit, is left out; `-n`, or `-c` with the style `solid`, gives it. In an

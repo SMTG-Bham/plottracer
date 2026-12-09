@@ -78,6 +78,7 @@ PREVIEW_SCALE = 2
 
 _MIN_SAMPLE, _MAX_SAMPLE = 3, 60  # legend sample length in points
 _FLAT = 1e-3  # a line whose ends are this many points apart across it is straight
+_AXIS_SEGMENTS = 3  # a path of this many horizontal and vertical lines is axes
 _TURNED = 1  # characters turned this many degrees apart or more are on separate lines
 _GAP = 0.6  # characters this many font sizes apart or more are in separate texts
 _SPACE = 0.2  # characters this many font sizes apart or more have a space between
@@ -1892,13 +1893,27 @@ def _pieces(path: _Path) -> list[npt.NDArray[np.float64]]:
 
     Those left out are closed, such as frames, or lie along one straight
     horizontal or vertical line, such as axis lines, tick marks, grid lines
-    and the lines in a legend's keys.
+    and the lines in a legend's keys, or are ``_AXIS_SEGMENTS`` such lines
+    or fewer, one after another, as axis lines drawn as one path are: an L
+    of the two axes, or an axis line with a tick mark at each end, as
+    d3-axis draws it.
     """
     return [
         points
         for points, closed in zip(path.subpaths, path.closed, strict=True)
-        if not closed and np.ptp(points, axis=0).min() > _FLAT
+        if not closed
+        and np.ptp(points, axis=0).min() > _FLAT
+        and not _axis_lines(points)
     ]
+
+
+def _axis_lines(points: npt.NDArray[np.float64]) -> bool:
+    """Return whether a subpath is a few horizontal and vertical lines alone."""
+    steps = np.diff(points, axis=0)
+    steps = steps[np.abs(steps).max(axis=1) > _FLAT]  # not points drawn twice
+    return len(steps) <= _AXIS_SEGMENTS and bool(
+        (np.abs(steps).min(axis=1) <= _FLAT).all()
+    )
 
 
 def _gap(first: _Path, then: _Path) -> float | None:

@@ -2,6 +2,7 @@
 
 import base64
 import gzip
+import io
 import math
 import os
 import re
@@ -1355,3 +1356,22 @@ def test_descendant_selectors_over_deep_nesting_are_matched_quickly(
     (path,) = drawing(tmp_path, body).paths
     assert time.perf_counter() - start < 5
     assert path.fill == ((255, 0, 0) if outer else (0, 0, 0))
+
+
+def test_axis_lines_drawn_as_one_path_are_not_traced(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """d3-axis draws each axis's domain as one path with tick ends (#88)."""
+    body = (
+        '<path d="M54,40.5H60.5V240.5H54" stroke="black" fill="none"/>'
+        '<path d="M60.5,246V240.5H360.5V246" stroke="black" fill="none"/>'
+        '<path d="M0,0 V10 H10" stroke="black" fill="none"/>'  # an L, off the plot
+        '<path d="M60.5,200 L160.5,150 L200.5,140" stroke="#1f77b4" fill="none"/>'
+    )
+    path = write_svg(tmp_path / "d3.svg", body)
+    points = ["-p", "0,0", "-p", "10,0", "-p", "0,10"]
+    places = ["-l", "60.5,59.5", "-l", "360.5,59.5", "-l", "60.5,259.5"]
+    assert main([str(path), *points, *places]) == 0
+    rows = np.loadtxt(io.StringIO(capsys.readouterr().out), delimiter=",", skiprows=1)
+    expected = [(0, 2.025), (10 / 3, 4.525), (14 / 3, 5.025)]
+    np.testing.assert_allclose(rows, expected, atol=1e-5)
