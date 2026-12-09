@@ -76,6 +76,10 @@
   3.11 draws them, is read as written. Words were split at each ligature, so
   axis titles read as `Coef f icient`, and legend labels lost their series'
   names.
+- The `reproduce` command that `--metadata` records runs for logarithmic axes
+  calibrated by hand in a plot with a legend or annotations. It replays the
+  recorded axes with `--axes-from`, but kept `--log` and `--log-y2`, which
+  need `-p` and `-p2`, so it stopped with a usage error.
 
 ## 0.2.0 (2026-11-26)
 

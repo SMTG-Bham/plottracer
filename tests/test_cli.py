@@ -2394,6 +2394,35 @@ def test_metadata_reproduces_single_plot(
     assert capsys.readouterr().out == first.out
 
 
+def test_metadata_replays_logarithmic_points_with_legend(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A legend makes the command use --axes-from, which records the scale (#92)."""
+    figure = Figure(figsize=(6.4, 4.8), dpi=100)
+    axes = figure.subplots()
+    x = np.linspace(0, 10, 200)
+    axes.semilogy(x, 10 ** (x / 3), label="growth")
+    axes.semilogy(x, 10 ** (3 - x / 4), label="decay")
+    axes.legend()
+    image = tmp_path / "logy.png"
+    figure.savefig(image)
+    options = []
+    for point in ((0, 1), (10, 1), (0, 1000)):
+        x_pixel, y_pixel = axes.transData.transform(point)
+        options += ["-p", "{:g},{:g}".format(*point), "-l"]
+        options.append(f"{x_pixel:.2f},{480 - y_pixel:.2f}")
+    sidecar = tmp_path / "logy.json"
+    argv = [str(image), *options, "--log", "y", "-n", "2", "--metadata", str(sidecar)]
+    assert main(argv) == 0
+    first = capsys.readouterr()
+    assert "legend (in this plot): growth" in first.err
+    command = shlex.split(json.loads(sidecar.read_text())["reproduce"])
+    assert "--axes-from" in command
+    assert "--log" not in command
+    assert main(command[1:]) == 0
+    assert capsys.readouterr().out == first.out
+
+
 @pytest.mark.parametrize("image", [PANELS, INSET])
 def test_metadata_records_each_panel(image: str, tmp_path: Path) -> None:
     sidecar = tmp_path / "panels.json"

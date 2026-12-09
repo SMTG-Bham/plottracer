@@ -318,6 +318,12 @@ def reproduce(
                 args.extend((flag, f"{float(x)!r},{float(y)!r}"))
     else:
         args.extend(("--axes-from", str(sidecar)))
+        # The recorded axes say which are logarithmic, and --log needs -p.
+        kept = list(extra)
+        while "--log" in kept:
+            index = kept.index("--log")
+            del kept[index : index + 2]
+        extra = [arg for arg in kept if arg != "--log-y2"]
     args.extend(extra)
     if record.level_degrees is not None:
         args.extend(("--level", repr(record.level_degrees)))
