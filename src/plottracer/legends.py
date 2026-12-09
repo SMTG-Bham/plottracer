@@ -49,9 +49,10 @@ def grouped(entries: list[Entry]) -> list[Entry]:
     a marker, at least ``_SQUARE_KEY`` times as tall as it is wide, in a
     column with another entry's key, as tick labels beside their tick marks
     have short, flat keys, or ones off the legend's column, and it is aligned
-    with one with a letter, or is one of a column of ``_NUMBERED`` or more
-    such labels; and not if it lies over another's key, as one that OCR read
-    as text does, such as -0- for a line with a circle marker.
+    with one with a letter, or with one so aligned, as the last of a column
+    of years is, or is one of a column of ``_NUMBERED`` or more such labels;
+    and not if it lies over another's key, as one that OCR read as text
+    does, such as -0- for a line with a circle marker.
     """
     kept = [
         a for a in entries if any(a.key != b.key and _aligned(a, b) for b in entries)
@@ -68,15 +69,20 @@ def grouped(entries: list[Entry]) -> list[Entry]:
 
     long = [a for a in kept if _numbered(a) and keyed(a)]
 
-    def labelled(a: Entry) -> bool:
-        if not _numbered(a):
-            return True
-        if a not in long or any(_covers(a, b) for b in entries):
-            return False
-        column = sum(abs(a.key[0] - b.key[0]) <= _em(a) for b in long)
-        return any(_aligned(a, b) for b in lettered) or column >= _NUMBERED
-
-    kept = [a for a in kept if labelled(a)]
+    candidates = [a for a in long if not any(_covers(a, b) for b in entries)]
+    accepted = [
+        a
+        for a in candidates
+        if sum(abs(a.key[0] - b.key[0]) <= _em(a) for b in long) >= _NUMBERED
+    ]
+    accepted += lettered
+    while found := [
+        a
+        for a in candidates
+        if a not in accepted and any(_aligned(a, b) for b in accepted)
+    ]:
+        accepted += found
+    kept = [a for a in kept if a in accepted]
     return sorted(kept, key=lambda a: (-round(a.key[1] / 4), a.key[0]))
 
 

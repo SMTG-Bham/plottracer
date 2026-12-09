@@ -227,6 +227,9 @@
 - Characters outside Latin-1 in matplotlib's Type 3 PostScript fonts, such as
   the en dash, read by their glyph names, where they read as control
   characters with a warning.
+- A legend label without letters aligned with another such label that is a
+  legend's, such as the second of two years below an entry in words, is read
+  as an entry too, where it was missed.
 
 ## 0.2.0 (2026-11-26)
 

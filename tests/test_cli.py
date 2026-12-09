@@ -3189,14 +3189,16 @@ def test_reads_numbered_legend_entries_with_marker_keys(
     x = np.linspace(0, 10, 12)
     axes.plot(x, np.sin(x) + 2, color="C0", label="model")
     axes.plot(x, np.cos(x) + 2, "o", color="C1", label="2019")
+    # Too far below the entry with a letter to be aligned with it (#107)
+    axes.plot(x, np.sin(x / 2) + 2, "s", color="C2", label="2020")
     axes.legend(loc="upper right")
     path = tmp_path / f"markers.{suffix}"
     figure.savefig(path)
 
-    assert main([str(path), "-n", "2", "-o", str(tmp_path / "out.csv")]) == 0
+    assert main([str(path), "-n", "3", "-o", str(tmp_path / "out.csv")]) == 0
     assert (
-        "legend (in this plot): model = -c 1f77b4, 2019 = -c ff7f0e\n"
-        in capsys.readouterr().err
+        "legend (in this plot): model = -c 1f77b4, 2019 = -c ff7f0e, "
+        "2020 = -c 2ca02c\n" in capsys.readouterr().err
     )
 
 
