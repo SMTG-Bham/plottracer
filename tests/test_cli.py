@@ -3198,3 +3198,29 @@ def test_reads_numbered_legend_entries_with_marker_keys(
         "legend (in this plot): model = -c 1f77b4, 2019 = -c ff7f0e\n"
         in capsys.readouterr().err
     )
+
+
+@pytest.mark.parametrize("suffix", ["png", "pdf", "svg"])
+@pytest.mark.parametrize("title", [None, "time (s)"])
+def test_a_legend_below_the_plot_does_not_title_the_x_axis(
+    title: str | None,
+    suffix: str,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Its first label named the x column of an untitled x-axis (#106)."""
+    figure = Figure(figsize=(6.4, 4), dpi=100, layout="constrained")
+    axes = figure.subplots()
+    x = np.linspace(0, 10, 200)
+    for offset, label in enumerate(["alpha", "beta", "gamma"], start=1):
+        axes.plot(x, np.sin(x) + offset, label=label)
+    if title:
+        axes.set_xlabel(title)
+    anchor = (0.5, -0.2 if title else -0.15)
+    axes.legend(loc="upper center", bbox_to_anchor=anchor, ncol=3)
+    path = tmp_path / f"below.{suffix}"
+    figure.savefig(path)
+
+    assert main([str(path), "-n", "3"]) == 0
+    header = capsys.readouterr().out.splitlines()[0]
+    assert header == f"series,{title or 'x'},y"

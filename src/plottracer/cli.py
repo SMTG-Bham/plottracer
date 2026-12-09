@@ -733,8 +733,9 @@ def _digitize(arguments: argparse.Namespace) -> list[_Table]:
     curves: list[npt.NDArray[np.float64]] = []
     colours: list[Colour] = []
     rings: list[Ring] = []
-    for plot in plots:
-        arguments.legend = _plot_legend(plot, entries)
+    for index, found in enumerate(plots):
+        arguments.legend = _plot_legend(found, entries)
+        plot = plots[index] = _untitled(found, arguments.legend, arguments.record)
         if max(given.shape[:2]) <= SMALL_IMAGE:
             _print_resolution(plot)
         try:
@@ -1734,6 +1735,8 @@ def _vector_axes(
         if arguments.axes_from
         else arguments.panel_axes or read_pdf_axes(drawing)
     )
+    if axes.x_title in _labels(arguments.legend):  # a legend below the plot
+        axes = replace(axes, x_title=None)
     calibration, positions, columns = _read_axes(axes, panel)
     right = axes.right.calibration if axes.right else None
     return axes, calibration, right, positions, columns
@@ -1985,6 +1988,31 @@ def _names(panels: Sequence[Panel]) -> list[str | None]:
             plot = names[panel.inset_of]
             names[panel] = f"{plot}_inset{number}" if plot else f"inset{number}"
     return [names[panel] for panel in panels]
+
+
+def _untitled(
+    plot: _Plot,
+    entries: Sequence[legends.Entry],
+    record: metadata.InputRecord | None,
+) -> _Plot:
+    """Return a plot whose x-axis title is a legend's label with its x column named x.
+
+    A legend below the plot, under an x-axis without a title, is read as
+    the title, as the legend of an image is read only after its axes.
+    """
+    if plot.columns[0] not in _labels(entries):
+        return plot
+    message = (
+        f"the x-axis title {plot.columns[0]!r} is a legend's label, so the x "
+        "column is named x"
+    )
+    _notice(f"{_prefix(plot.name)}{message}", record)
+    return replace(plot, columns=("x", *plot.columns[1:]))
+
+
+def _labels(entries: Sequence[legends.Entry] | None) -> set[str]:
+    """Return the labels of a legend's entries, which an axis title is not."""
+    return {entry.name for entry in entries or () if entry.name}
 
 
 def _read_axes(

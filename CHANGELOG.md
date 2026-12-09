@@ -220,6 +220,10 @@
   again: a marker stands in for a long key when it is about as tall as it is
   wide and in a column with another entry's key, which keeps tick labels
   beside their tick marks out.
+- A legend below the plot, under an x-axis without a title, no longer names
+  the x column after its first label. In a PDF or SVG the label is not read as
+  the title; in an image, whose legend is read after its axes, a notice says
+  the column is named x instead.
 
 ## 0.2.0 (2026-11-26)
 
