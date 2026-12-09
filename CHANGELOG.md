@@ -202,6 +202,10 @@
 - An x- or y-axis without a title whose tick labels carry a unit, such as 1
   kHz, is named after it, as y (Hz), so the CSV says what unit its values are
   in.
+- A row of legend labels with units below the plot, such as 100 K, 200 K and
+  300 K, is no longer read as the x-axis's tick labels. Labels with SI
+  prefixes or units count for an axis only where there is no row or column of
+  plain numbers.
 
 ## 0.2.0 (2026-11-26)
 

@@ -3050,3 +3050,25 @@ def test_reads_years_at_uneven_steps_as_a_linear_axis(
     x = np.array([float(row["x"]) for row in rows])
     y = np.array([float(row["y"]) for row in rows])
     np.testing.assert_allclose(np.interp(years, x, y), [3, 5, 2, 6], atol=0.04)
+
+
+@pytest.mark.parametrize("suffix", ["png", "pdf"])
+@pytest.mark.parametrize("labels", [["100 K", "200 K", "300 K"], ["1a", "2a", "3a"]])
+def test_legend_labels_with_units_below_the_plot_are_not_read_as_ticks(
+    labels: list[str], suffix: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A legend's row of labels such as 100 K reads as numbers with units (#97).
+
+    The x-axis is the row of plain numbers, though the legend's row is lower.
+    """
+    figure = Figure(figsize=(6.4, 4), dpi=100, layout="constrained")
+    axes = figure.subplots()
+    x = np.linspace(0, 10, 200)
+    for offset, label in enumerate(labels, start=1):
+        axes.plot(x, np.sin(x) + offset, label=label)
+    axes.legend(loc="upper center", bbox_to_anchor=(0.5, -0.15), ncol=3)
+    path = tmp_path / f"legend.{suffix}"
+    figure.savefig(path)
+
+    assert main([str(path), "-n", "3", "-o", str(tmp_path / "out.csv")]) == 0
+    assert "with ticks at 0, 2, 4, 6, 8, 10\n" in capsys.readouterr().err

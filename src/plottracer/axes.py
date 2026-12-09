@@ -1204,6 +1204,12 @@ def _number(reading: str) -> bool:
     )
 
 
+def _plain_number(text: _Text) -> bool:
+    """Return whether a text reads as a number or a power, without SI prefix or unit."""
+    reading = _reading(text)
+    return bool(_NUMBER.fullmatch(reading) or _POWER.fullmatch(_unsigned(reading)))
+
+
 def _unit_title(labels: Sequence[_Text], name: str) -> str | None:
     """Return the title of an axis without one, as its name and its labels' unit.
 
@@ -1261,10 +1267,14 @@ def _lowest_row(numbers: Sequence[_Text]) -> list[_Text]:
     out: they are y-axis tick labels, though the lowest may lie level with
     the row, and be in line with it, as 0 at the corner where both axes
     start at 0 is. But if no row is found without them, they are kept, as
-    the x-axis tick labels may be written up or down too.
+    the x-axis tick labels may be written up or down too. Numbers with an SI
+    prefix or a unit, such as 1 kHz, count only if no row is found without
+    them either, as a legend's labels, such as 100 K, may lie below the
+    plot in a row of their own.
     """
     across = [text for text in numbers if abs(text.slant) != _SIDEWAYS]
-    for texts in (across, numbers):
+    plain = [text for text in across if _plain_number(text)]
+    for texts in (plain, across, numbers):
         rows = [row for row in _groups(texts, lambda t: t.y) if len(row) >= MIN_TICKS]
         if rows:
             return rows[0]
@@ -1284,15 +1294,21 @@ def _above(texts: Iterable[_Text], row: Sequence[_Text]) -> list[_Text]:
 
 
 def _leftmost_column(numbers: Sequence[_Text]) -> list[_Text]:
-    """Return the leftmost column of at least ``MIN_TICKS`` right-aligned numbers."""
-    columns = [
-        column
-        for column in _groups(numbers, lambda text: text.right)
-        if len(column) >= MIN_TICKS
-    ]
-    if not columns:
-        raise _NoTicksError("y")
-    return columns[0]
+    """Return the leftmost column of at least ``MIN_TICKS`` right-aligned numbers.
+
+    Numbers with an SI prefix or a unit count only if there is no column
+    without them, as for ``_lowest_row``.
+    """
+    plain = [text for text in numbers if _plain_number(text)]
+    for texts in (plain, numbers):
+        columns = [
+            column
+            for column in _groups(texts, lambda text: text.right)
+            if len(column) >= MIN_TICKS
+        ]
+        if columns:
+            return columns[0]
+    raise _NoTicksError("y")
 
 
 def _y_column(
