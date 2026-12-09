@@ -221,19 +221,31 @@ def _coloured(record: dict[str, object], colour: Colour | None) -> dict[str, obj
     return record if colour is None else record | {"colour": list(colour)}
 
 
-def recorded_axes(path: Path, image: Path) -> tuple[Axes, Region]:
-    """Read the measured ticks for the matching single-plot input."""
+def recorded_axes(
+    path: Path,
+    image: Path,
+    page: int | None = None,
+    box: Sequence[float] | None = None,
+) -> tuple[Axes, Region]:
+    """Read the measured ticks for the matching single-plot input.
+
+    The input must have been read from the same ``page`` and ``box`` of a
+    document, if any, so that another page or box of the same file is
+    refused rather than read with the wrong axes.
+    """
     document = json.loads(path.read_text())
     fingerprint = digest(image)
     try:
-        entry = next(
+        entries = [
             entry
             for entry in document["inputs"]
             if entry["sha256"] == fingerprint
             and entry["plot_count"] == 1
             and len(entry["plots"]) == 1
             and entry["plots"][0]["panel"] is None
-        )
+        ]
+        _check_place(path, entries, page, box)
+        entry = entries[0]
         plot = entry["plots"][0]
         x, y = (plot["calibration"][axis] for axis in ("x", "y"))
         xs, ys = (
@@ -286,9 +298,52 @@ def recorded_axes(path: Path, image: Path) -> tuple[Axes, Region]:
             y_colour=_colour(y),
         )
         return axes, region
-    except (StopIteration, KeyError, TypeError, IndexError, ValueError) as error:
+    except _PlaceError:
+        raise
+    except (KeyError, TypeError, IndexError, ValueError) as error:
         msg = f"{path} has no valid single-plot calibration for {image}"
         raise ValueError(msg) from error
+
+
+class _PlaceError(ValueError):
+    """The recorded axes were read from another page or box of the file."""
+
+
+def _check_place(
+    path: Path,
+    entries: list[dict[str, Any]],
+    page: int | None,
+    box: Sequence[float] | None,
+) -> None:
+    """Keep only the entries read from ``page`` and ``box``, or refuse.
+
+    Raises:
+        _PlaceError: If there are entries, but none of them is from that page
+            and box. The message names the page or box that differs.
+    """
+    if not entries:
+        return
+
+    def same_box(entry: dict[str, Any]) -> bool:
+        recorded = entry.get("box")
+        if recorded is None or box is None:
+            return recorded is None and box is None
+        return len(recorded) == len(box) and all(
+            math.isclose(a, b, abs_tol=1e-6) for a, b in zip(recorded, box, strict=True)
+        )
+
+    matching = [e for e in entries if e.get("page") == page and same_box(e)]
+    if matching:
+        entries[:] = matching
+        return
+    entry = entries[0]
+    if entry.get("page") != page:
+        msg = f"{path} records page {entry.get('page')}, not page {page}"
+    else:
+        recorded = ",".join(f"{edge:g}" for edge in entry.get("box") or ())
+        given = ",".join(f"{edge:g}" for edge in box or ())
+        msg = f"{path} records the box {recorded}, not {given}"
+    raise _PlaceError(msg)
 
 
 def _colour(axis: dict[str, Any]) -> Colour | None:

@@ -228,8 +228,8 @@ warnings and any error, including when another input in the batch succeeds.
 
 For a single plot, run the command in its `reproduce` field from the original
 working directory. It writes the CSV to standard output. Keep the JSON with
-the input: `--axes-from` checks the input hash and restores the measured ticks
-and titles without OCR. For hand calibration the command includes the recorded
+the input: `--axes-from` checks the input hash, and the page and box of a
+document, and restores the measured ticks and titles without OCR. For hand calibration the command includes the recorded
 locations. Figures with multiple panels or insets record each plot separately.
 
 ### Several curves

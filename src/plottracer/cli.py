@@ -1663,7 +1663,12 @@ def _vector_axes(
         right = _right_calibration(calibration, arguments)
         return None, calibration, right, [*positions, *arguments.places2], ("x", "y")
     axes = (
-        metadata.recorded_axes(arguments.axes_from, arguments.image)[0]
+        metadata.recorded_axes(
+            arguments.axes_from,
+            arguments.image,
+            None if arguments.kind == "svg" else drawing.page,
+            drawing.box,
+        )[0]
         if arguments.axes_from
         else arguments.panel_axes or read_pdf_axes(drawing)
     )

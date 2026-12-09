@@ -84,6 +84,10 @@
   with `error: no display to click reference points on; give their positions
   with -l`. Qt aborted the process instead, with a message that suggested
   reinstalling.
+- `--axes-from` refuses a record of another page or `--box` of the same file,
+  with a message such as `page2.json records page 2, not page 1`. It reused
+  the axes of the other page or box, writing wrong values under the wrong
+  title without a warning.
 
 ## 0.2.0 (2026-11-26)
 

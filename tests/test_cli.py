@@ -20,6 +20,7 @@ import numpy as np
 import numpy.typing as npt
 import pytest
 from matplotlib.axes import Axes as PlotAxes
+from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.figure import Figure
 
 from plottracer import (
@@ -2495,6 +2496,36 @@ def test_metadata_rejects_missing_calibration_and_records_errors(
     assert "found only" in document["inputs"][0]["error"]
     assert main([SERIES[0], "--axes-from", str(sidecar)]) == 1
     assert "no valid single-plot calibration" in capsys.readouterr().err
+
+
+def test_axes_from_refuses_another_page_or_box(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Recorded axes are reused only for the page and box they came from (#85)."""
+    x = np.linspace(0, 10, 200)
+    document = tmp_path / "twopage.pdf"
+    with PdfPages(document) as pages:
+        for scale, title in ((1, "Signal (V)"), (10, "Current (A)")):
+            figure = Figure(figsize=(6.4, 4.8))
+            axes = figure.subplots()
+            axes.plot(x, scale * np.sin(x) + 2 * scale)
+            axes.set_xlabel("Time (s)")
+            axes.set_ylabel(title)
+            pages.savefig(figure)
+    sidecar = tmp_path / "page2.json"
+    page2 = [str(document), "--page", "2"]
+    assert main([*page2, "--metadata", str(sidecar)]) == 0
+    first = capsys.readouterr().out
+    assert first.startswith("Time (s),Current (A)")
+
+    assert main([str(document), "--axes-from", str(sidecar)]) == 1
+    assert f"{sidecar} records page 2, not page 1" in capsys.readouterr().err
+    assert main([*page2, "--box", "0,0,230,345", "--axes-from", str(sidecar)]) == 1
+    assert "records the box 0,0,460.8,345.6, not 0,0,230,345" in (
+        capsys.readouterr().err
+    )
+    assert main([*page2, "--axes-from", str(sidecar)]) == 0
+    assert capsys.readouterr().out == first
 
 
 def test_metadata_reapplies_crop_and_painted_label() -> None:
