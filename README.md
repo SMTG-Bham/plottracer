@@ -1456,8 +1456,13 @@ colour. Pixel positions are those of pixel centres, and a curve that crosses a
 column more than once gives a point for each crossing, sorted by x, then y:
 
 ```python
-from plottracer import find_colours, trace_curves
+from plottracer import Calibration, find_colours, load_image, trace_curves
 
+image = load_image("examples/series.png")
+calibration = Calibration.from_points(
+    data=[(0, 0), (10, 0), (0, 1)],
+    pixels=[(80, 44), (576, 44), (80, 147)],
+)
 colours = find_colours(image, 4, calibration.origin)
 curves = trace_curves(image, colours, calibration.origin)
 data = [calibration.to_data(curve) for curve in curves]
@@ -1469,13 +1474,13 @@ each of the given colours. A `Series` has its `colour`; its `style`, one of
 `STYLES`: `"solid"`, `"dashed"`, `"dotted"` or `"dashdot"` for a line, or
 `"markers"`; its `width`, that of its line or the size of its markers, in
 pixels, or in a PDF file in points; its `points`; and its `name`, such as
-`040404-dashed`:
+`000000-dashed`:
 
 ```python
 from plottracer import find_series, load_image
 
 for series in find_series(load_image("examples/styles.png"), (80, 44)):
-    print(series.name, len(series.points))  # 040404-solid 493, ...
+    print(series.name, len(series.points))  # 000000-solid 493, ...
 ```
 
 For series told apart by their markers, `find_markers` takes the pixel
@@ -1510,8 +1515,11 @@ its end cannot be seen. On a reversed axis, the lower end is the larger
 value:
 
 ```python
-from plottracer import find_error_bars
+from plottracer import find_colours, find_error_bars, load_image, read_axes
 
+image = load_image("examples/errorbars.png")
+calibration = read_axes(image).calibration
+colours = find_colours(image, 4, calibration.origin)
 for bars in find_error_bars(image, colours, calibration.origin):
     points = calibration.to_data(bars.points)
     low, high = calibration.to_data(bars.low), calibration.to_data(bars.high)
@@ -1532,8 +1540,10 @@ None. `find_pdf_area_colours`, `trace_pdf_bars` and `trace_pdf_areas` do the
 same in a PDF or SVG file:
 
 ```python
-from plottracer import find_area_colours, trace_bars
+from plottracer import find_area_colours, load_image, read_axes, trace_bars
 
+image = load_image("examples/bars.png")
+calibration = read_axes(image).calibration
 colours = find_area_colours(image, 2, calibration.origin)
 for bars in trace_bars(image, colours, calibration.origin):
     values = calibration.to_data(bars.points)
