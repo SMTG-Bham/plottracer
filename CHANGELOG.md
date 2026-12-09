@@ -146,7 +146,7 @@
   such as axis lines drawn as one L, or an axis line with a tick mark at each
   end as d3-axis draws it, are left out as axis lines are. They were traced as
   the longest curve, so a plot's axes were written as its data.
-- - In PDF and SVG files, a y-axis title over two lines, such as matplotlib
+- In PDF and SVG files, a y-axis title over two lines, such as matplotlib
   writes from `"Absorbance\n(arb. units)"`, is read whole. Their boxes run
   tight around the glyphs, so the lines lay further apart than a title's
   should in line heights, and the first was left out; they are now also taken
