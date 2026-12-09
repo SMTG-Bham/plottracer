@@ -15,6 +15,7 @@ import warnings
 from collections.abc import Callable, Sequence
 from importlib import metadata as packages
 from pathlib import Path
+from typing import Literal
 
 import cv2
 import numpy as np
@@ -3099,3 +3100,35 @@ def test_a_right_axis_tick_label_is_not_read_as_a_legend_entry(
         "legend (in this plot): speed = -c 1f77b4, load = -c ff7f0e\n"
         in capsys.readouterr().err
     )
+
+
+@pytest.mark.parametrize("layout", ["tight", "constrained"])
+@pytest.mark.parametrize("suffix", ["png", "pdf", "svg"])
+def test_side_by_side_panels_keep_their_second_y_axes_titles(
+    suffix: str,
+    layout: Literal["tight", "constrained"],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The left panel's right-axis title was given to the panel on its right (#81).
+
+    In an SVG, the titles upwards were also read as legend labels, with the
+    right axis's tick marks as their keys.
+    """
+    figure = Figure(figsize=(12, 4), dpi=100, layout=layout)
+    x = np.linspace(0, 10, 200)
+    for number, axes in enumerate(figure.subplots(1, 2), 1):
+        axes.plot(x, np.sin(x) + 1.5, color="C0")
+        axes.set_ylabel(f"left {number}")
+        twin = axes.twinx()
+        twin.plot(x, 50 + 40 * np.cos(x), color="C1")
+        twin.set_ylabel(f"right {number}")
+    path = tmp_path / f"titled.{suffix}"
+    figure.savefig(path)
+    output = tmp_path / "titled.csv"
+
+    assert main([str(path), "-n", "2", "--y2", "ff7f0e", "-o", str(output)]) == 0
+    capsys.readouterr()
+    for number in (1, 2):
+        header = output.with_stem(f"titled_{number}").read_text().splitlines()[0]
+        assert header.endswith(f",left {number},right {number}")

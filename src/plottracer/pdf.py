@@ -81,6 +81,7 @@ _MIN_SAMPLE, _MAX_SAMPLE = 3, 60  # legend sample length in points
 _FLAT = 1e-3  # a line whose ends are this many points apart across it is straight
 _AXIS_SEGMENTS = 3  # a path of this many horizontal and vertical lines is axes
 _TURNED = 1  # characters turned this many degrees apart or more are on separate lines
+_ACROSS = 45  # legend labels are written within this many degrees of across
 _GAP = 0.6  # characters this many font sizes apart or more are in separate texts
 _SPACE = 0.2  # characters this many font sizes apart or more have a space between
 _BASELINE = 0.6  # characters this many font sizes above or below a line are not on it
@@ -2360,7 +2361,12 @@ def _written(box: Box | None) -> str:
 
 
 def pdf_legend(drawing: Drawing) -> list[legends.Entry]:
-    """Associate vector text with nearby short horizontal strokes and markers."""
+    """Associate vector text with nearby short horizontal strokes and markers.
+
+    Text turned ``_ACROSS`` degrees or more is left out, as legends write
+    their labels across, while an axis's title written upwards, long in its
+    height, would reach the tick marks beside it.
+    """
     samples: list[tuple[Box, Colour]] = []
     for path in drawing.paths:
         if path.stroke is None or not path.subpaths:
@@ -2375,6 +2381,8 @@ def pdf_legend(drawing: Drawing) -> list[legends.Entry]:
         samples.append(((x - w / 2, y - h / 2, x + w / 2, y + h / 2), marker.colour))
     entries = []
     for text in drawing.texts:
+        if abs(text.slant) >= _ACROSS:
+            continue
         em = text.top - text.bottom
         candidates = [
             (box, ink)

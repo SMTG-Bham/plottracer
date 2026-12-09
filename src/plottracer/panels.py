@@ -507,8 +507,10 @@ def _between(ink: npt.NDArray[np.bool_], box: _Box, other: _Box) -> tuple[int, i
     such as its frame, unless the box has tick marks on its right, ink
     running on ``_TICK_RUN`` columns or more, and text within
     ``_LABEL_PAD`` times their length of them: that is the plot's second
-    y-axis's tick labels, which run on to the first gap wider than the one
-    before them, and the other plot's part starts after them. Otherwise the
+    y-axis's tick labels, and its title, if it has one, which run on to the
+    widest gap after them, wider than the one before them, as panels lie
+    further apart than an axis's title from its labels; and the other
+    plot's part starts after it. Otherwise the
     other plot's part starts ``AXIS_MARGIN`` right of the box.
     """
     rows = slice(max(box.top, other.top), min(box.bottom, other.bottom))
@@ -524,7 +526,10 @@ def _between(ink: npt.NDArray[np.bool_], box: _Box, other: _Box) -> tuple[int, i
     gaps = np.flatnonzero(~inked[text:])
     runs = np.split(gaps, np.flatnonzero(np.diff(gaps) > 1) + 1)
     wide = [run for run in runs if len(run) > pad]
-    end = box.right + text + (int(wide[0][0]) if wide else len(inked) - text)
+    widest = max(wide, key=len) if wide else None
+    end = (
+        box.right + text + (int(widest[0]) if widest is not None else len(inked) - text)
+    )
     return end, end
 
 

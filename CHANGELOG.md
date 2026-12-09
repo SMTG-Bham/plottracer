@@ -209,6 +209,10 @@
 - A right y-axis's tick label beside its short tick mark, near a legend, is no
   longer read as a legend entry. A label without letters now needs a long key
   to be an entry, even when it is aligned with entries labelled in words.
+- Side-by-side panels with second y-axes keep their axes' titles: the left
+  panel's right-axis title was given to the panel on its right, and in an SVG,
+  titles written upwards were also read as legend labels in black, with the
+  right axis's tick marks as their keys.
 
 ## 0.2.0 (2026-11-26)
 
