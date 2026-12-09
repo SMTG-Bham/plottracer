@@ -20,6 +20,8 @@ from .digitize import AXIS_MARGIN, Image, _Box, _framed_area, ink_mask
 _LINE_LENGTH = 0.1  # axis lines span this fraction of the image's shorter side or more
 _LABEL_REACH = 0.25  # a label lies this fraction of its axes' size from their corner
 _LINED_UP = 0.05  # boxes whose ends lie this fraction of their size apart line up
+_TICK_RUN = 2  # tick marks run on this many columns or more from a plot's box
+_LABEL_PAD = 2  # tick labels lie within this many times their marks' length
 # A label, such as (a), a), a. or a, or a character or none in brackets, as
 # OCR reads some labels, such as (c) as ().
 _LABEL = re.compile(r"[(\[]?([a-z])[)\].]?|[(\[]\S?[)\]]", re.IGNORECASE)
@@ -473,9 +475,10 @@ def _parts(ink: npt.NDArray[np.bool_], boxes: Sequence[_Box]) -> list[_Box]:
     them, such as a scale factor. It also holds text of the plots around it,
     such as the x-axis tick labels and title of the plot above, which lie
     neither below its x-axis tick labels nor left of its y-axis ones, where
-    its titles are read. On the right, it stops at the text of the plot on
-    the right, as ``_beside`` finds it, so that plot's y-axis tick labels
-    are not read as a second y-axis.
+    its titles are read. Between it and a plot on its right, the parts meet
+    as ``_between`` shares out the text between them, so that plot's y-axis
+    tick labels are not read as its second y-axis, nor its second y-axis's
+    tick labels as that plot's y-axis.
     """
     height, width = ink.shape
     parts = []
@@ -489,26 +492,40 @@ def _parts(ink: npt.NDArray[np.bool_], boxes: Sequence[_Box]) -> list[_Box]:
             elif across and box.bottom <= other.top:
                 bottom = min(bottom, max(other.top - AXIS_MARGIN, box.bottom))
             elif level and other.right <= box.left:
-                left = max(left, min(other.right + AXIS_MARGIN, box.left))
+                left = max(left, _between(ink, other, box)[1])
             elif level and box.right <= other.left:
-                right = min(right, _beside(ink, box, other))
+                right = min(right, _between(ink, box, other)[0])
         parts.append(_Box(top, bottom, left, right))
     return parts
 
 
-def _beside(ink: npt.NDArray[np.bool_], box: _Box, other: _Box) -> int:
-    """Return the first column of the text of a plot on the right of another.
+def _between(ink: npt.NDArray[np.bool_], box: _Box, other: _Box) -> tuple[int, int]:
+    """Return where the parts of a plot and of the plot on its right end and start.
 
-    That is the first column with ink between the two boxes, in the rows
-    that both span, past any ink that runs on from the box on the left,
-    such as tick marks on the right of its axes, or the left of the other
-    box, if there is none.
+    The text between them is the other plot's, from the first column with
+    ink in the rows that both span, past any ink that runs on from the box,
+    such as its frame, unless the box has tick marks on its right, ink
+    running on ``_TICK_RUN`` columns or more, and text within
+    ``_LABEL_PAD`` times their length of them: that is the plot's second
+    y-axis's tick labels, which run on to the first gap wider than the one
+    before them, and the other plot's part starts after them. Otherwise the
+    other plot's part starts ``AXIS_MARGIN`` right of the box.
     """
     rows = slice(max(box.top, other.top), min(box.bottom, other.bottom))
     inked = ink[rows, box.right : other.left].any(axis=0)
     start = len(inked) if inked.all() else int(np.argmin(inked))
     ahead = np.flatnonzero(inked[start:])
-    return box.right + start + (int(ahead[0]) if len(ahead) else len(inked) - start)
+    if not len(ahead):
+        return box.right + len(inked), min(box.right + AXIS_MARGIN, other.left)
+    text = start + int(ahead[0])
+    pad = text - start
+    if start < _TICK_RUN or pad > _LABEL_PAD * start:
+        return box.right + text, min(box.right + AXIS_MARGIN, other.left)
+    gaps = np.flatnonzero(~inked[text:])
+    runs = np.split(gaps, np.flatnonzero(np.diff(gaps) > 1) + 1)
+    wide = [run for run in runs if len(run) > pad]
+    end = box.right + text + (int(wide[0][0]) if wide else len(inked) - text)
+    return end, end
 
 
 def _label(texts: Sequence[_Text], box: _Box, height: int) -> _Text | None:

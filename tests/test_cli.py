@@ -2942,3 +2942,64 @@ def test_reads_tick_labels_with_si_prefixes_and_units(
     # Nearly every point, as a traced image can stray at a point or two.
     close = np.abs(rows[:, 1] - expected) <= 0.01 * (high - low)
     assert np.mean(close) > 0.99
+
+
+@pytest.mark.parametrize("suffix", ["png", "pdf"])
+@pytest.mark.parametrize(
+    "spans",
+    [
+        # (left axis, right axis) of each panel
+        [((0.5, 2.5), (10, 30)), ((0.5, 2.5), (10, 30))],
+        [((0.5, 2.5), (10, 30)), ((100, 300), (0.2, 0.4))],
+    ],
+)
+def test_reads_side_by_side_panels_with_second_y_axes(
+    suffix: str,
+    spans: list[tuple[tuple[float, float], tuple[float, float]]],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The labels between them were all given to the panel on the right (#81)."""
+    figure = Figure(figsize=(9, 3.5), dpi=100)
+    x = np.linspace(0, 10, 200)
+    for axes, (left, right) in zip(figure.subplots(1, 2), spans, strict=True):
+        axes.plot(x, np.mean(left) + np.ptp(left) / 2 * np.sin(x), color="C0")
+        twin = axes.twinx()
+        twin.plot(x, np.mean(right) + np.ptp(right) / 2 * np.cos(x), color="C1")
+    figure.tight_layout()
+    path = tmp_path / f"twins.{suffix}"
+    figure.savefig(path)
+    output = tmp_path / "twins.csv"
+
+    assert main([str(path), "-n", "2", "--y2", "ff7f0e", "-o", str(output)]) == 0
+    capsys.readouterr()
+    for number, (left, right) in enumerate(spans, 1):
+        text = output.with_stem(f"twins_{number}").read_text()
+        rows = list(csv.DictReader(text.splitlines()))
+        for column, (low, high) in (("y", left), ("y2", right)):
+            values = [float(row[column]) for row in rows if row[column]]
+            assert min(values) == pytest.approx(low, abs=0.01 * (high - low))
+            assert max(values) == pytest.approx(high, abs=0.01 * (high - low))
+
+
+@pytest.mark.parametrize("suffix", ["png", "pdf", "svg"])
+def test_reads_side_by_side_panels_labelled_on_the_right(
+    suffix: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The left panel's labels were read as the right one's y-axis (#81)."""
+    figure = Figure(figsize=(8, 3.5), dpi=100)
+    first, second = figure.subplots(1, 2)
+    x = np.linspace(0, 10, 200)
+    first.plot(x, np.sin(x) + 1.5)
+    second.plot(x, 10 * np.cos(x) + 20)
+    first.yaxis.tick_right()
+    second.yaxis.tick_right()
+    figure.tight_layout()
+    path = tmp_path / f"right.{suffix}"
+    figure.savefig(path)
+
+    assert main([str(path), "-o", str(tmp_path / "right.csv")]) == 0
+    err = capsys.readouterr().err
+    assert "panel 1: y-axis with ticks at 0.5, 0.75, 1," in err
+    assert "panel 2: y-axis with ticks at 10, 12.5, 15," in err
+    assert "right y-axis" not in err

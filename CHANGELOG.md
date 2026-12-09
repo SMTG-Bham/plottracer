@@ -178,6 +178,13 @@
   read. The units are common SI ones, so words after numbers, such as 3 cats,
   are not; and an axis's labels share one unit, so a label in another, such as
   5 s among kHz, is left out.
+- Side-by-side panels with a second y-axis, as matplotlib's twinx draws them,
+  or with their y tick labels on the right, are read with their own axes.
+  Every tick label between two panels was given to the panel on the right, so
+  the left one lost its right axis, and the right one read it as its left
+  axis, writing curves in the wrong axis's units without a warning. A panel
+  with tick marks on its right now keeps the column of labels just beyond
+  them.
 
 ## 0.2.0 (2026-11-26)
 

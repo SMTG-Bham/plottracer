@@ -13,7 +13,7 @@ from plottracer import Axes, Calibration, Image, Panel, load_image, panels, read
 from plottracer.axes import _Text
 from plottracer.digitize import _Box
 from plottracer.panels import (
-    _beside,
+    _between,
     _boxes,
     _in_order,
     _in_sequence,
@@ -465,18 +465,28 @@ def test_orders_panels_in_rows() -> None:
 @pytest.mark.parametrize(
     ("columns", "expected"),
     [
-        ("##..###...", 104),  # tick marks of the plot on the left, then text
-        ("..........", 110),  # no text: up to the plot on the right
-        ("##########", 110),
-        ("", 100),
+        # The frame of the plot on the left, then the text of the one on the
+        # right, whose part starts just right of the box.
+        ("#...###...", (104, 103)),
+        ("..........", (110, 103)),  # no text: up to the plot on the right
+        ("##########", (110, 103)),
+        ("", (100, 100)),
+        # Tick marks on the right, then tick labels of a second y-axis, up to
+        # a gap wider than the one before them, or up to the plot on the right.
+        ("#####...###.##......###", (114, 114)),
+        ("#####...###.##", (114, 114)),
+        # Tick marks far from the text are no second y-axis's.
+        ("#####...........###", (116, 103)),
     ],
 )
-def test_finds_the_text_of_the_plot_on_the_right(columns: str, expected: int) -> None:
-    ink = np.zeros((50, 120), dtype=np.bool_)
+def test_shares_out_the_text_between_plots(
+    columns: str, expected: tuple[int, int]
+) -> None:
+    ink = np.zeros((50, 140), dtype=np.bool_)
     ink[20:30, 100 : 100 + len(columns)] = [char == "#" for char in columns]
-    box, other = _Box(10, 40, 50, 100), _Box(5, 45, 100 + len(columns), 120)
+    box, other = _Box(10, 40, 50, 100), _Box(5, 45, 100 + len(columns), 140)
 
-    assert _beside(ink, box, other) == expected
+    assert _between(ink, box, other) == expected
 
 
 @pytest.mark.parametrize(

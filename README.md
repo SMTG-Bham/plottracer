@@ -1130,7 +1130,10 @@ reading order, such as `inset1` and `inset2`.
 - Each panel is read from its part of the image, which holds its tick labels
   and titles, and runs up to just short of the axes of the panels around it.
   On the right, it stops at the tick labels or title of the panel beside it,
-  so they are not read as a second y-axis.
+  so they are not read as a second y-axis; but if the panel has tick marks
+  on its right, the column of labels just beyond them is its second y-axis,
+  as matplotlib's `twinx` or `tick_right` draws it, and the panel beside it
+  starts after them.
 - Panels are named in reading order, in rows from the top, each from the
   left. A panel's label is the text nearest the top-left corner of its axes,
   inside or outside them, within a quarter of their width and height, written
