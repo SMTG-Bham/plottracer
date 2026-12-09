@@ -1294,21 +1294,15 @@ def _above(texts: Iterable[_Text], row: Sequence[_Text]) -> list[_Text]:
 
 
 def _leftmost_column(numbers: Sequence[_Text]) -> list[_Text]:
-    """Return the leftmost column of at least ``MIN_TICKS`` right-aligned numbers.
-
-    Numbers with an SI prefix or a unit count only if there is no column
-    without them, as for ``_lowest_row``.
-    """
-    plain = [text for text in numbers if _plain_number(text)]
-    for texts in (plain, numbers):
-        columns = [
-            column
-            for column in _groups(texts, lambda text: text.right)
-            if len(column) >= MIN_TICKS
-        ]
-        if columns:
-            return columns[0]
-    raise _NoTicksError("y")
+    """Return the leftmost column of at least ``MIN_TICKS`` right-aligned numbers."""
+    columns = [
+        column
+        for column in _groups(numbers, lambda text: text.right)
+        if len(column) >= MIN_TICKS
+    ]
+    if not columns:
+        raise _NoTicksError("y")
+    return columns[0]
 
 
 def _y_column(

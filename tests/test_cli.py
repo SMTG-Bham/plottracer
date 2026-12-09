@@ -3156,3 +3156,24 @@ def test_names_an_untitled_right_axis_by_its_labels_unit(
     assert main([str(path), *arguments]) == 0
     header = capsys.readouterr().out.splitlines()[0]
     assert header == ("series,x,y,y2 (Hz)" if second else "x,y (Hz)")
+
+
+@pytest.mark.parametrize("suffix", ["png", "pdf"])
+def test_reads_a_y_axis_with_units_beside_a_plain_second_y_axis(
+    suffix: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The plain right axis is not taken for the y-axis over the one in Hz (#97)."""
+    figure = Figure(figsize=(6.4, 4), dpi=100)
+    axes = figure.subplots()
+    x = np.linspace(0, 10, 200)
+    axes.plot(x, 5000 + 4000 * np.sin(x), color="C0")
+    axes.yaxis.set_major_formatter(ticker.EngFormatter(unit="Hz"))
+    axes.twinx().plot(x, 50 + 40 * np.cos(x), color="C1")
+    path = tmp_path / f"hz.{suffix}"
+    figure.savefig(path)
+
+    out = str(tmp_path / "out.csv")
+    assert main([str(path), "-n", "2", "--y2", "ff7f0e", "-o", out]) == 0
+    err = capsys.readouterr().err
+    assert 'y-axis "y (Hz)" with ticks at 1000, 2000, 3000' in err
+    assert "right y-axis with ticks at 10, 20, 30" in err
