@@ -16,6 +16,7 @@ import numpy.typing as npt
 import pytest
 from matplotlib.figure import Figure
 
+from plottracer import postscript
 from plottracer.cli import main
 from plottracer.postscript import load_postscript
 
@@ -333,16 +334,31 @@ def test_reads_text_in_matplotlibs_type3_fonts(
 
 
 @pytest.mark.usefixtures("ghostscript")
-def test_warns_of_text_in_fonts_that_cannot_be_read(
+def test_reads_glyphs_that_latin1_lacks(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Glyphs that Latin-1 lacks, and Ghostscript cannot name, read as controls."""
+    """The en dash read as a control character, with a warning (#105)."""
     path = tmp_path / "greek.eps"
-    _type3_figure(path, "ΔT (K)")
+    _type3_figure(path, "ΔT \u2013 K")
 
     assert main([str(path)]) == 0
     err = capsys.readouterr().err
-    assert "is in a font whose characters cannot all be read, as the ? in '?T (K)'" in (
+    assert 'y-axis "ΔT \u2013 K" with ticks at -3, -2, -1, 0, 1, 2, 3' in err
+    assert "cannot all be read" not in err
+
+
+@pytest.mark.usefixtures("ghostscript")
+def test_warns_of_text_in_fonts_that_cannot_be_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Glyphs that Latin-1 lacks, and that are not named, read as controls."""
+    monkeypatch.setattr(postscript, "_GLYPHS", {})
+    path = tmp_path / "dash.eps"
+    _type3_figure(path, "T \u2013 K")
+
+    assert main([str(path)]) == 0
+    err = capsys.readouterr().err
+    assert "is in a font whose characters cannot all be read, as the ? in 'T ? K'" in (
         err
     )
     assert "ps.fonttype = 42" in err

@@ -224,6 +224,9 @@
   the x column after its first label. In a PDF or SVG the label is not read as
   the title; in an image, whose legend is read after its axes, a notice says
   the column is named x instead.
+- Characters outside Latin-1 in matplotlib's Type 3 PostScript fonts, such as
+  the en dash, read by their glyph names, where they read as control
+  characters with a warning.
 
 ## 0.2.0 (2026-11-26)
 

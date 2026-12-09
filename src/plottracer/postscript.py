@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import unicodedata
 import warnings
+from dataclasses import replace
 from pathlib import Path
 
 from .pdf import Box, Drawing, _load_pdf, load_pdf
@@ -43,6 +44,37 @@ _SPARE = (*range(128, 144), *range(32), 127)  # codes ISOLatin1Encoding leaves o
 # Glyphs matplotlib names for ASCII characters, their codes, and the glyphs
 # that ISOLatin1Encoding has at those codes
 _ASCII = {"hyphen": (0x2D, "minus"), "quotesingle": (0x27, "quoteright")}
+# A glyph put at a code in a Type 3 font's encoding, as _reencoded puts them
+_PUT = re.compile(rb" dup (\d+) /([^\s/\[\]]+) put")
+# Characters of glyphs outside Latin-1 by their names in the Adobe Glyph List,
+# besides Greek letters and uniXXXX names
+_GLYPHS = {
+    "endash": "\u2013",
+    "emdash": "\u2014",
+    "quoteleft": "\u2018",
+    "quotesinglbase": "\u201a",
+    "quotedblleft": "\u201c",
+    "quotedblright": "\u201d",
+    "quotedblbase": "\u201e",
+    "dagger": "\u2020",
+    "daggerdbl": "\u2021",
+    "bullet": "\u2022",
+    "ellipsis": "\u2026",
+    "perthousand": "\u2030",
+    "Euro": "\u20ac",
+    "trademark": "\u2122",
+    "arrowleft": "\u2190",
+    "arrowright": "\u2192",
+    "partialdiff": "\u2202",
+    "summation": "\u2211",
+    "radical": "\u221a",
+    "infinity": "\u221e",
+    "integral": "\u222b",
+    "approxequal": "\u2248",
+    "notequal": "\u2260",
+    "lessequal": "\u2264",
+    "greaterequal": "\u2265",
+}
 
 
 def load_postscript(
@@ -76,8 +108,15 @@ def load_postscript(
                 )
             return drawing
 
-    pdf = _convert(source)
-    drawing = _load_pdf(os.fspath(path), page, box, figure, pdf)
+    postscript = _reencoded(source.read_bytes())
+    drawing = _load_pdf(
+        os.fspath(path), page, box, figure, _convert(source, postscript)
+    )
+    table = str.maketrans(_spare_glyphs(postscript))
+    texts = tuple(
+        replace(text, text=text.text.translate(table)) for text in drawing.texts
+    )
+    drawing = replace(drawing, texts=texts)
     unread = [text.text for text in drawing.texts if not _readable(text.text)]
     if unread:
         shown = ", ".join(
@@ -131,8 +170,49 @@ def _reencoded(postscript: bytes) -> bytes:
     return _TYPE3_ENCODING.sub(latin1, postscript)
 
 
-def _convert(source: Path) -> bytes:
-    """Convert with pdfwrite and keep the source name out of the interpreter."""
+def _spare_glyphs(postscript: bytes) -> dict[str, str]:
+    """Return the characters of glyphs that ``_reencoded`` put at spare codes.
+
+    Ghostscript's PDF maps those codes to no character, so the text read
+    from it has the code's control character for each such glyph. Each is
+    mapped to its glyph's character, as ``_glyph`` names it, if every font
+    puts the same glyph at its code.
+    """
+    glyphs: dict[str, set[str | None]] = {}
+    for code, name in _PUT.findall(postscript):
+        if int(code) in _SPARE:
+            glyphs.setdefault(chr(int(code)), set()).add(_glyph(name.decode("latin-1")))
+    return {
+        code: char
+        for code, chars in glyphs.items()
+        if len(chars) == 1
+        for char in chars
+        if char is not None
+    }
+
+
+def _glyph(name: str) -> str | None:
+    """Return the character of a glyph by its name, or None if not known.
+
+    Names are those of the Adobe Glyph List, such as endash, the Greek
+    letters, such as Delta, and uniXXXX or uXXXX[XX], by code point.
+    """
+    if found := re.fullmatch(r"uni([0-9A-F]{4})|u([0-9A-F]{4,6})", name):
+        return chr(int(found[1] or found[2], 16))
+    if name in _GLYPHS:
+        return _GLYPHS[name]
+    case = "CAPITAL" if name[:1].isupper() else "SMALL"
+    try:
+        return unicodedata.lookup(f"GREEK {case} LETTER {name.upper()}")
+    except KeyError:
+        return None
+
+
+def _convert(source: Path, postscript: bytes) -> bytes:
+    """Convert with pdfwrite and keep the source name out of the interpreter.
+
+    ``postscript`` is the source's content, as ``_reencoded`` encodes it.
+    """
     gs = shutil.which("gs") or shutil.which("gswin64c") or shutil.which("gswin32c")
     if gs is None:
         msg = "reading PostScript artwork needs Ghostscript; install gs on PATH"
@@ -141,7 +221,7 @@ def _convert(source: Path) -> bytes:
         root = Path(directory)
         # Ghostscript has its own filename and option syntax. Give it fixed
         # names in a private directory, even for inputs named like options.
-        (root / "input.ps").write_bytes(_reencoded(source.read_bytes()))
+        (root / "input.ps").write_bytes(postscript)
         try:
             subprocess.run(  # noqa: S603
                 [

@@ -1371,9 +1371,11 @@ into outlines or use fonts without usable character mappings. In that case,
 use `-p` and `-l` for manual calibration. Matplotlib's default Type 3
 fonts are read: plottracer encodes them as Latin-1 before converting, so
 that their digits, minus signs, µ, ° and other Latin-1 characters read as
-they should. Characters outside Latin-1, such as Δ, may still not read, and
-a warning names the text that holds them;
-`matplotlib.rcParams["ps.fonttype"] = 42` keeps every character readable.
+they should. Characters outside Latin-1, such as Δ and –, are put at codes
+Latin-1 leaves free and read back by their glyph names. A glyph whose name
+plottracer does not know may still not read, and a warning names the text
+that holds it; `matplotlib.rcParams["ps.fonttype"] = 42` keeps every
+character readable.
 
 PDF-compatible Illustrator files go directly to the PDF reader. For files
 containing only Illustrator's private editing data, resave from Illustrator

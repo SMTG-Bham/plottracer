@@ -7,7 +7,7 @@ from unittest.mock import patch
 import pytest
 from matplotlib.figure import Figure
 
-from plottracer.postscript import _reencoded, load_postscript
+from plottracer.postscript import _glyph, _reencoded, _spare_glyphs, load_postscript
 
 
 def test_illustrator_placeholder(tmp_path: Path) -> None:
@@ -73,3 +73,31 @@ def test_leaves_type3_fonts_with_too_many_glyphs_to_encode() -> None:
     names = b" ".join(b"/uni%04X" % code for code in range(0x391, 0x391 + 50))
     font = b"/FontType 3 def\n/Encoding [" + names + b"] def\n"
     assert _reencoded(font) == font
+
+
+@pytest.mark.parametrize(
+    ("name", "char"),
+    [
+        ("uni0394", "\u0394"),
+        ("u1D6FC", "\U0001d6fc"),
+        ("endash", "\u2013"),
+        ("Omega", "\u03a9"),
+        ("alpha", "\u03b1"),
+        ("circleplus", None),
+        ("", None),
+    ],
+)
+def test_names_the_characters_of_glyphs(name: str, char: str | None) -> None:
+    """By code point, by the Adobe Glyph List, or as Greek letters."""
+    assert _glyph(name) == char
+
+
+def test_maps_spare_codes_to_the_glyphs_put_there() -> None:
+    """Only where every font puts one known glyph there, and not at usual codes."""
+    fonts = (
+        b"/Encoding ISOLatin1Encoding 256 array copy dup 128 /endash put"
+        b" dup 129 /bullet put dup 45 /hyphen put dup 130 /circleplus put def\n"
+        b"/Encoding ISOLatin1Encoding 256 array copy dup 128 /emdash put"
+        b" dup 129 /bullet put def"
+    )
+    assert _spare_glyphs(fonts) == {"\x81": "\u2022"}
