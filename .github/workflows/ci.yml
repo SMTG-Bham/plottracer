@@ -61,7 +61,7 @@ jobs:
   test:
     name: Test (${{ matrix.resolution }} dependencies)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     permissions:
       contents: read
 
@@ -82,15 +82,19 @@ jobs:
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
       - name: Install Ghostscript for PostScript and Illustrator tests
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ghostscript
+        # Try the runner's package lists first: updating them can take minutes.
+        run: |
+          sudo apt-get install -y --no-install-recommends ghostscript || {
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends ghostscript
+          }
 
       - name: Test with the locked dependencies
         if: matrix.resolution == 'locked'
-        run: uv run --locked --no-default-groups --group test pytest
+        run: uv run --locked --no-default-groups --group test pytest -n 4
 
       - name: Test with the oldest allowed dependencies
         if: matrix.resolution == 'lowest-direct'
-        run: uv run --resolution lowest-direct --no-default-groups --group test pytest
+        run: uv run --resolution lowest-direct --no-default-groups --group test pytest -n 4
 
   build:
     name: Build distributions
