@@ -185,6 +185,12 @@
   axis, writing curves in the wrong axis's units without a warning. A panel
   with tick marks on its right now keeps the column of labels just beyond
   them.
+- On Linux, the CLI refuses an image that would take more memory to read than
+  is available, about 200 bytes per pixel, with a message naming its size,
+  rather than being killed when memory runs out. 8-bit images, and opaque ones
+  with an alpha channel, as matplotlib saves, are loaded without floating-
+  point copies, so such an image is refused in a second rather than after
+  filling gigabytes.
 
 ## 0.2.0 (2026-11-26)
 

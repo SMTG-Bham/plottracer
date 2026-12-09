@@ -7,7 +7,7 @@ import os
 import warnings
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Any, Literal
 
 import cv2
 import numpy as np
@@ -257,22 +257,28 @@ def load_image(path: str | os.PathLike[str]) -> Image:
         msg = f"cannot read image {name!r}"
         raise ValueError(msg)
 
-    pixels = image.astype(np.float64)
-    match pixels.shape:
-        case (_, _, 4):  # BGRA: place on white
+    pixels: npt.NDArray[Any]
+    match image.shape:
+        case (_, _, 4):  # BGRA: place on white, unless opaque, as most are
             floating = np.issubdtype(image.dtype, np.floating)
             full = 1.0 if floating else np.iinfo(image.dtype.str).max  # opaque
-            alpha = pixels[..., 3:] / full
-            pixels = pixels[..., 2::-1] * alpha + full * (1 - alpha)
+            pixels = image[..., 2::-1]
+            if not np.all(image[..., 3] == full):
+                alpha = image[..., 3:] / full
+                pixels = pixels * alpha + full * (1 - alpha)
         case (_, _, 3):  # BGR
-            pixels = pixels[..., ::-1]
+            pixels = image[..., ::-1]
         case _:  # greyscale
-            pixels = np.repeat(pixels[..., np.newaxis], 3, axis=2)
+            pixels = np.repeat(image[..., np.newaxis], 3, axis=2)
 
     if np.all(pixels == pixels[0, 0]):
         msg = f"image {name!r} has a single colour"
         raise ValueError(msg)
     low, high = pixels.min(), pixels.max()
+    if pixels.dtype == np.uint8:  # by a table of its levels, to spare memory
+        table = np.round((np.arange(256) - low) * (255 / (high - low)))
+        stretched: Image = table.astype(np.uint8)[pixels]
+        return stretched
     return np.round((pixels - low) * (255 / (high - low))).astype(np.uint8)
 
 

@@ -92,6 +92,8 @@ _FIGURES = 6  # significant figures written in the CSV
 _MOST_FIGURES = 15  # at most, for an axis with an offset; a double holds about 16
 _CAP = 3  # an error bar's cap runs this many pixels each side of it in the preview
 _AXIS_INK = 64  # a curve this far from the colour of a y-axis or less is drawn like it
+_BYTES_PER_PIXEL = 200  # about the most memory reading an image takes per pixel
+_MEMINFO = Path("/proc/meminfo")  # where Linux says how much memory is available
 _XY = ("x", "y")  # the columns of every curve's rows, before any bounds
 _WORD = re.compile(r"\w+")
 
@@ -974,6 +976,40 @@ def _as_points(positions: npt.NDArray[np.float64]) -> list[Point]:
     return [(float(x), float(y)) for x, y in positions]
 
 
+def _check_memory(image: Image) -> None:
+    """Refuse an image too large to read in the memory available.
+
+    Reading an image takes about ``_BYTES_PER_PIXEL`` bytes of memory per
+    pixel at its peak, so a 35-megapixel scan takes 7 GB. An image that
+    would take more than the system says is available is refused, rather
+    than being killed when memory runs out. Where the system does not say,
+    as only Linux does in ``_MEMINFO``, nothing is checked.
+
+    Raises:
+        ValueError: Naming the image's size, the memory it would take, and
+            what to do.
+    """
+    try:
+        with _MEMINFO.open() as lines:
+            available = next(
+                int(line.split()[1]) * 1024
+                for line in lines
+                if line.startswith("MemAvailable:")
+            )
+    except OSError, StopIteration, ValueError, IndexError:
+        return
+    height, width = image.shape[:2]
+    need = height * width * _BYTES_PER_PIXEL
+    if need <= available:
+        return
+    msg = (
+        f"the image is {width} by {height} pixels, which takes about "
+        f"{need / 1e9:.1f} GB of memory to read, more than the "
+        f"{available / 1e9:.1f} GB available; crop it to the plot, or scale it down"
+    )
+    raise MemoryError(msg)
+
+
 def _plots(arguments: argparse.Namespace) -> tuple[Image, Levelling, list[_Plot]]:
     """Load the image, level it, and find its plots, from the -p points or its axes.
 
@@ -987,6 +1023,7 @@ def _plots(arguments: argparse.Namespace) -> tuple[Image, Levelling, list[_Plot]
         levelled image.
     """
     given = load_image(arguments.image)
+    _check_memory(given)
     _check_locations(arguments.markers, given, "-m position")
     _check_locations(arguments.locations, given, "-l location")
     _check_locations(arguments.locations2, given, "-l2 location")

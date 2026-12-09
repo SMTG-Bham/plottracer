@@ -3003,3 +3003,32 @@ def test_reads_side_by_side_panels_labelled_on_the_right(
     assert "panel 1: y-axis with ticks at 0.5, 0.75, 1," in err
     assert "panel 2: y-axis with ticks at 10, 12.5, 15," in err
     assert "right y-axis" not in err
+
+
+@pytest.mark.parametrize(
+    ("meminfo", "refused"),
+    [
+        ("MemTotal: 8000000 kB\nMemAvailable: 1000 kB\n", True),
+        ("MemTotal: 8000000 kB\nMemAvailable: 8000000 kB\n", False),
+        ("MemTotal: 8000000 kB\n", False),  # not said, so not checked
+        (None, False),  # no such file, as on other systems than Linux
+    ],
+)
+def test_refuses_images_too_large_for_the_memory_available(
+    meminfo: str | None,
+    refused: bool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Rather than being killed when memory runs out (#65)."""
+    path = tmp_path / "meminfo"
+    if meminfo is not None:
+        path.write_text(meminfo)
+    monkeypatch.setattr(cli, "_MEMINFO", path)
+
+    status = main([*SERIES, "-o", str(tmp_path / "out.csv")])
+
+    err = capsys.readouterr().err
+    assert status == int(refused)
+    assert ("out of memory: the image is 640 by 400 pixels" in err) == refused
