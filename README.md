@@ -718,7 +718,9 @@ work as before.
   with a digit, O and o are read as 0, and l, I and | as 1 before a digit or
   a point, so `1O` and `l.5` read as 10 and 1.5; after a digit, they may be a
   unit, such as `5 l`, and are not read. Any dash before a number, such as
-  an en or em dash, is a minus sign.
+  an en or em dash, is a minus sign, but not one joined to the axis line
+  before a label right of the plot: that is a tick mark of a second y-axis,
+  which OCR reads into the label where the mark is drawn in its colour.
 - A scale factor printed where plotting libraries put one, such as `1e-5` or
   `×10³` above the y-axis, or below the right half of the x-axis, multiplies
   that axis's tick values. Above the y-axis, it may lie beside the top half

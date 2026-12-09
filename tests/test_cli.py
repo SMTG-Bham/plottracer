@@ -2744,34 +2744,53 @@ def test_symlog_axes_are_refused(
     )
 
 
-@pytest.mark.parametrize("log", [False, True])
-def test_right_axes_with_coloured_tick_marks_are_not_misread(
-    log: bool, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    ("curve", "scale", "bounds"),
+    [
+        ("100 * np.cos(x) + 200", "linear", (100, 300)),
+        ("100 * np.cos(x)", "linear", (-100, 100)),
+        ("10 ** (x / 4)", "log", (1, 10**2.5)),
+    ],
+)
+def test_right_axes_with_coloured_tick_marks_are_read(
+    curve: str,
+    scale: str,
+    bounds: tuple[float, float],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """OCR reads coloured tick marks as minus signs, or misses the axis (#82)."""
-    if log and tuple(map(int, packages.version("matplotlib").split(".")[:2])) < (3, 11):
-        pytest.skip("OCR reads matplotlib 3.10's 10⁰ … 10² otherwise; see #82")
+    """OCR read their tick marks as minus signs, or missed the axis (#82).
+
+    Negative labels keep their minus signs, which stand apart from the marks.
+    """
+    log = scale == "log"
     figure = Figure(figsize=(6.4, 4), dpi=100)
     axes = figure.subplots()
     x = np.linspace(0, 10, 200)
     axes.plot(x, np.sin(x) + 1.5, color="C0")
     right = axes.twinx()
-    right.plot(x, 10 ** (x / 4) if log else 100 * np.cos(x) + 200, color="C1")
-    if log:
-        right.set_yscale("log")
+    right.plot(x, eval(curve), color="C1")  # noqa: S307
+    right.set_yscale(scale)
     right.tick_params(axis="y", colors="C1")
     path = tmp_path / "twin.png"
     figure.savefig(path)
 
-    status = main([str(path), "-n", "2"])
-    err = capsys.readouterr().err
+    assert main([str(path), "-n", "2", "--y2", "ff7f0e"]) == 0
+    captured = capsys.readouterr()
+    if log and tuple(map(int, packages.version("matplotlib").split(".")[:2])) < (3, 11):
+        # OCR reads matplotlib 3.10's 10⁰ … 10² as 100 … 102, which do not
+        # read as powers, so the axis is named as not read.
+        assert "are not read as a second y-axis" in captured.err
+        return
+    rows = list(csv.DictReader(captured.out.splitlines()))
+    values = np.array([float(row["y2"]) for row in rows if row["y2"]])
+    low, high = bounds
     if log:
-        assert status == 0
-        assert "are not read as a second y-axis, so every curve is written" in err
+        assert abs(np.log10(values.min() / low)) < 0.02
+        assert abs(np.log10(values.max() / high)) < 0.02
     else:
-        assert status == 1
-        assert "would be in line with the others if their signs were turned" in err
-        assert "give the axis's reference points with -p2" in err
+        assert values.min() == pytest.approx(low, abs=0.01 * (high - low))
+        assert values.max() == pytest.approx(high, abs=0.01 * (high - low))
 
 
 @pytest.mark.parametrize("suffix", ["pdf", "png"])

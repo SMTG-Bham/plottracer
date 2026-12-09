@@ -384,7 +384,8 @@ def _fit_axes(image: Image, texts: list[_Text], ink: npt.NDArray[np.uint8]) -> A
         row = round(ink.shape[0] - y_line - 0.5)
         end = _line_end(ink[row] > 0, origin[0])
     reach = end + _RIGHT_REACH * height if y_line is not None else math.inf
-    right = _right_column(numbers, (end, reach), calibration, ink, height)
+    beside = [_without_tick(number, end, image) for number in numbers]
+    right = _right_column(beside, (end, reach), calibration, ink, height)
     top = max(label.top for label in y_labels)
     if x_line is not None:
         top = max(top, _line_end(ink[::-1, round(x_line - 0.5)] > 0, origin[1]))
@@ -1699,19 +1700,24 @@ def _right_column(
         for column in _groups(beyond, lambda text: text.left)
         if len(column) >= MIN_TICKS
     ]
-    # Labels that reach past the line's end, as one with a tick mark read
-    # into it does, may be a second y-axis that cannot be read.
-    near = [number for number in numbers if span[0] < number.right <= span[1]]
-    try:
-        if len(beyond) < MIN_TICKS:
-            msg = "too few labels for a second y-axis"
-            raise ValueError(msg)
-        labels, values, log = _in_line(
-            columns[0] if columns else beyond, lambda t: t.y, "right y", ink, height
-        )
-    except MisreadError:
-        raise
-    except ValueError:
+    # Labels across the span, such as one with a tick mark read into it,
+    # which starts before the line, are a second y-axis if they are in line,
+    # and if not, may be one that cannot be read.
+    near = [n for n in numbers if n.left <= span[1] and n.right > span[0]]
+    candidates = [columns[0] if columns else beyond, near]
+    for candidate in candidates:
+        if len(candidate) < MIN_TICKS:
+            continue
+        try:
+            labels, values, log = _in_line(
+                candidate, lambda t: t.y, "right y", ink, height
+            )
+        except MisreadError:
+            raise
+        except ValueError:
+            continue
+        break
+    else:
         if len(near) < MIN_TICKS:
             return None
         shown = ", ".join(_reading(label, height) for label in near)
@@ -1727,6 +1733,40 @@ def _right_column(
     if np.allclose(left, values, atol=_TICK_TOLERANCE * np.ptp(values)):
         return None
     return labels, values, log
+
+
+def _without_tick(label: _Text, line: float, image: Image) -> _Text:
+    """Return a label right of an axis line without a tick mark read as a dash.
+
+    OCR can read a tick mark right of the line, where a second y-axis has
+    them, as a minus sign before the label, most often where the mark is
+    drawn in a colour, as the label is. Such a mark is joined to the line,
+    while a minus sign stands apart, so the dash is the mark if no piece of
+    ink apart from the line and its marks lies before the label's first
+    character, the leftmost piece at least a third as tall as the tallest,
+    and is flat, at least twice as wide as tall. Ink is what differs from
+    the box's usual colour by ``_FAINT_LINE`` levels or more, as light
+    colours, which Otsu's method can take for background, do.
+    """
+    text = label.plain
+    height = image.shape[0]
+    box = image[
+        max(height - math.ceil(label.top), 0) : height - math.floor(label.bottom),
+        max(math.floor(line), 0) : math.ceil(label.right),
+    ]
+    if not text.startswith("-") or not box.size:
+        return label
+    background = np.median(box.reshape(-1, 3), axis=0)
+    ink = np.max(np.abs(box - background), axis=2) > _FAINT_LINE
+    stats = cv2.connectedComponentsWithStats(ink.astype(np.uint8))[2][1:]
+    stats = stats[stats[:, 0] > 0]  # not the line and the marks joined to it
+    if not len(stats):
+        return label
+    left, _, width, tall = stats[:, :4].T
+    first = left[tall >= tall.max() / 3].min()
+    if ((left < first) & (width >= 2 * tall)).any():
+        return label
+    return replace(label, text=text[1:])
 
 
 @dataclass(frozen=True, slots=True)

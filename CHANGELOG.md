@@ -130,12 +130,18 @@
   as a small positive one. And two or more dropped labels that would be in
   line with the rest if their signs were turned show lost minus signs, as in
   PDF files from matplotlib 3.10 or older, whose axes were read reversed, or
-  tick marks read as minus signs, as on a right axis with coloured tick marks,
-  whose curves were written negated. Powers with a minus sign before them,
+  tick marks read as minus signs, whose curves were written negated. Powers with a minus sign before them,
   such as −10², are read as such.
 - Numbers right of a plot that cannot be read as a second y-axis, such as a
   logarithmic right axis whose powers OCR misreads, are named in a warning, as
   every curve is then written in the units of the left axis.
+- In images, a second y-axis whose tick marks are drawn in the colour of its
+  labels, as matplotlib's `tick_params(colors=…)` draws them, is read. OCR
+  read most of the marks as minus signs, so a linear axis was read negated,
+  and missed a logarithmic one, whose 10⁰ it read with the mark, starting
+  left of the axis line. A dash joined to the axis line is taken for a tick
+  mark; a minus sign stands apart and is kept. Labels that start left of the
+  line but end right of it are read as the axis if no column is.
 - In PDF and SVG files, paths of up to three horizontal and vertical lines,
   such as axis lines drawn as one L, or an axis line with a tick mark at each
   end as d3-axis draws it, are left out as axis lines are. They were traced as

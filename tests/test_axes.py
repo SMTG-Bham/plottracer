@@ -1393,7 +1393,6 @@ def test_reads_a_second_y_axis(monkeypatch: pytest.MonkeyPatch) -> None:
     ("right", "left"),
     [
         (["0", "1", "2"], 360),  # the left axis's values again
-        (["0", "5", "1"], 360),  # not in line, so not an axis
         (["0", "1"], 360),  # too few labels
         (["0", "50", "100"], 380),  # beyond the bar of a colour bar
     ],
@@ -1409,6 +1408,37 @@ def test_reads_no_second_y_axis_from_other_labels_on_the_right(
     monkeypatch.setattr(axes, "_read_text", lambda _image: labels)
 
     assert read_axes(short_plot()).right is None
+
+
+def test_refuses_a_second_y_axis_whose_signs_are_misread(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The dashes stand apart from the axis line, so they are no tick marks.
+    values = ["100", "125", "-150", "-175", "-200"]
+    labels = [
+        *x_labels(["0", "1", "2"]),
+        *y_labels(["0", "1", "2"]),
+        *(_Text(v, 345, 73 + 30 * i, 365, 87 + 30 * i) for i, v in enumerate(values)),
+    ]
+    monkeypatch.setattr(axes, "_read_text", lambda _image: labels)
+
+    with pytest.raises(axes.MisreadError, match="right y-axis tick labels 100, 125"):
+        read_axes(short_plot())
+
+
+def test_warns_of_numbers_right_of_the_plot_that_are_no_axis(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    labels = [
+        *x_labels(["0", "1", "2"]),
+        *y_labels(["0", "1", "2"]),
+        *right_labels(["0", "5", "1"]),
+    ]
+    monkeypatch.setattr(axes, "_read_text", lambda _image: labels)
+
+    # Not in line, so not an axis, but perhaps one misread.
+    with pytest.warns(UserWarning, match="the numbers right of the plot, 0, 5, 1,"):
+        assert read_axes(short_plot()).right is None
 
 
 def test_finds_a_second_y_axis_without_axis_lines(
