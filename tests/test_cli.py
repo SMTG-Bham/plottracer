@@ -3323,8 +3323,13 @@ def test_reads_few_markers_beside_a_legend_outside_the_plot(
     figure.subplots_adjust(right=0.8)
     path = tmp_path / "few.png"
     figure.savefig(path)
+    hints = []  # as PlotQA's are given, the tick labels being read elsewhere
+    (left, right), top = axes.get_xlim(), 8
+    for point in ((left, 0), (right, 0), (left, top)):
+        place = axes.transData.transform(point)  # in pixels from the bottom left
+        hints += ["-p", "{:g},{:g}".format(*point), "-l", "{:g},{:g}".format(*place)]
 
-    assert main([str(path), "-n", "2"]) == 0
+    assert main([str(path), "-n", "2", *hints]) == 0
     rows = list(csv.DictReader(capsys.readouterr().out.splitlines()))
     for name, values in (("exports", exports), ("imports", imports)):
         own = [row for row in rows if row["series"] == name]
