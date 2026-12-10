@@ -122,7 +122,8 @@ _KEY_REACH = 20  # a legend key's marker lies within this many pixels of its pos
 _KEY_WIDE = 1.5  # a key this many times as wide as tall may have a line through it
 _KEY_LINE = 3  # the line runs on this many pixels or more beyond the key's marker
 _KEY_LINE_LEVEL = 0.25  # its pixels this far from the line's level are the marker's
-_KEY_HUES = 10  # key colours this many degrees apart or less are one colour
+_KEY_ALIKE = 5  # key colours this many degrees apart or less are one colour
+_KEY_HUES = 10  # a colour's ink in a plot lies at most this many degrees from it
 _INK_ANGLE = 20  # ink lies this many degrees or less from its colour
 _MARKER_SCORE = 0.6  # a marker correlates with its key's this well or better
 _MARKER_INK = 0.6  # a marker has this fraction of the ink of each half of its key's
@@ -1021,7 +1022,7 @@ def find_marker_series(
 
     Each key is the position of a series' marker in the legend. Its colour is
     the direction, seen from the background, of the piece of ink nearest it,
-    and keys whose colours lie at most ``_KEY_HUES`` degrees apart share
+    and keys whose colours lie at most ``_KEY_ALIKE`` degrees apart share
     one. Each pixel of the image shows the key colour nearest its own, if at
     most ``_INK_ANGLE`` degrees away, as ``_ink_levels`` measures it, so
     series that share a shape and differ in colour are told apart. Each
@@ -3478,9 +3479,10 @@ def _key_palette(
 ) -> tuple[npt.NDArray[np.float64], list[int]]:
     """Gather the keys' colours, less the background's, into the markers' colours.
 
-    Colours lying at most ``_KEY_HUES`` degrees apart, seen from the
+    Colours lying at most ``_KEY_ALIKE`` degrees apart, seen from the
     background, are one colour, as far from the background as the furthest
-    of them.
+    of them. Darker and lighter colours of near hues, such as olive and dark
+    goldenrod, or black and a dark olive, lie further apart than that.
 
     Returns:
         The colours, less the background's, and the index of each key's.
@@ -3489,7 +3491,7 @@ def _key_palette(
     indices = []
     for colour in colours:
         for index, other in enumerate(palette):
-            if _angle(colour, other) <= _KEY_HUES:
+            if _angle(colour, other) <= _KEY_ALIKE:
                 if np.linalg.norm(colour) > np.linalg.norm(other):
                     palette[index] = colour
                 indices.append(index)
@@ -3567,8 +3569,8 @@ def _sized(key: _Key, levels: npt.NDArray[np.float32]) -> _Key:
 
     A legend may draw its markers smaller or larger than the plot does, as
     PlotQA's do. If one or more pieces of the key's colour in the plot,
-    ``levels`` giving its ink, are round and alike, as
-    ``_markers_alone`` finds markers, and their median size differs from
+    ``levels`` giving its ink, are round, and alike among the round ones,
+    as ``_markers_alone`` finds markers, and their median size differs from
     the key's by more than ``_ALIKE_BLOBS``, the key's marker and mask are
     scaled to it.
     """
@@ -3579,9 +3581,12 @@ def _sized(key: _Key, levels: npt.NDArray[np.float32]) -> _Key:
         return key
     areas = stats[1:, cv2.CC_STAT_AREA]
     sizes = stats[1:, [cv2.CC_STAT_WIDTH, cv2.CC_STAT_HEIGHT]].max(axis=1)
-    alike = _within(areas, _ALIKE_BLOBS) & _within(sizes, _ALIKE_BLOBS) & _round(blobs)
+    alike = _round(blobs)
     if not np.any(alike):
         return key
+    alike[alike] = _within(areas[alike], _ALIKE_BLOBS) & _within(
+        sizes[alike], _ALIKE_BLOBS
+    )
     ratio = float(np.median(sizes[alike])) / key.size
     if 1 / _ALIKE_BLOBS <= ratio <= _ALIKE_BLOBS:
         return key

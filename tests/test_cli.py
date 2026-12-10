@@ -27,6 +27,7 @@ from matplotlib import ticker
 from matplotlib.axes import Axes as PlotAxes
 from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.figure import Figure
+from matplotlib.legend import Legend
 from matplotlib.ticker import FixedLocator, FuncFormatter
 
 from plottracer import (
@@ -3878,3 +3879,74 @@ def test_finds_two_markers_of_a_brown_key_under_a_grey_title(
     rows = list(csv.DictReader(captured.out.splitlines()))
     ys = sorted(round(float(row["y"])) for row in rows)
     assert ys == [3, 4, 6, 7]
+
+
+def _key_hints(legend: Legend) -> list[str]:
+    """Return ``-m`` options for the middles of a legend's keys."""
+    hints = []
+    for handle in legend.legend_handles:
+        assert handle is not None
+        box = handle.get_window_extent()
+        hints += ["-m", f"{(box.x0 + box.x1) / 2:g},{(box.y0 + box.y1) / 2:g}"]
+    return hints
+
+
+@pytest.mark.parametrize(
+    "colours",
+    [("#808000", "#b8860b"), ("#000000", "#556b2f")],
+    ids=["olive-goldenrod", "black-olive"],
+)
+def test_tells_apart_keys_of_near_hues(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], colours: tuple[str, str]
+) -> None:
+    """Olive and dark goldenrod differ in hue less than in lightness (#112)."""
+    figure = Figure(figsize=(6.4, 4), dpi=100)
+    axes = figure.subplots()
+    x = np.arange(5)
+    for offset, colour in zip((3, 6), colours, strict=True):
+        axes.plot(x, offset + x / 4, "o", color=colour, ms=9, label=colour)
+    legend = axes.legend(loc="center right")
+    path = tmp_path / "hues.png"
+    figure.savefig(path)
+
+    assert main([str(path), *_key_hints(legend)]) == 0
+    captured = capsys.readouterr()
+    assert "markers found in each series: 5, 5" in captured.err
+    assert "look alike" not in captured.err
+    rows = list(csv.DictReader(captured.out.splitlines()))
+    names = list(dict.fromkeys(row["series"] for row in rows))
+    assert len(names) == 2
+    for offset, name in zip((3, 6), names, strict=True):
+        ys = [float(row["y"]) for row in rows if row["series"] == name]
+        np.testing.assert_allclose(ys, offset + x / 4, atol=0.05)
+
+
+def test_sizes_a_key_by_its_one_whole_marker(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The y-axis cuts one of two markers in half, as in PlotQA (#112).
+
+    The half is not round, so the key is sized by the whole marker alone.
+    """
+    figure = Figure(figsize=(6.4, 4), dpi=100)
+    axes = figure.subplots()
+    x = np.arange(2)
+    for offset, colour in ((70, "#90ee90"), (82, "#a52a2a")):
+        axes.plot(
+            x, offset + 10 * x, "o", color=colour, ms=12, label=colour, clip_on=False
+        )
+    axes.set(xlim=(0, 1.1), ylim=(0, 100))
+    legend = axes.legend(loc="center right", markerscale=0.6)
+    path = tmp_path / "cut.png"
+    figure.savefig(path)
+    hints = _key_hints(legend)
+    for point in ((0, 0), (1.1, 0), (0, 100)):  # the axes' corners
+        place = axes.transData.transform(point)  # in pixels from the bottom left
+        hints += ["-p", "{},{}".format(*point), "-l", "{:g},{:g}".format(*place)]
+
+    assert main([str(path), *hints]) == 0
+    captured = capsys.readouterr()
+    assert "markers found in each series: 2, 2" in captured.err
+    rows = list(csv.DictReader(captured.out.splitlines()))
+    ys = sorted(round(float(row["y"])) for row in rows)
+    assert ys == [70, 80, 82, 92]

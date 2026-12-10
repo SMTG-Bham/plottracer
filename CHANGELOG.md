@@ -313,6 +313,12 @@
   scaled to its colour's markers in the plot even if there are only one or two
   of them (#112). On the benchmark's PlotQA charts, markers mode rises from
   0.743 to 0.758.
+- Legend keys of near hues but different lightness, such as olive and dark
+  goldenrod, or black and a dark olive, are told apart with -m instead of
+  being taken for one colour, whose markers were then found for neither. A key
+  is sized from the round pieces of its colour in the plot alone, so a marker
+  that an axis cuts in half no longer keeps it from being sized by a whole
+  one.
 
 ## 0.2.0 (2026-11-26)
 
