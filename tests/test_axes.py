@@ -15,6 +15,7 @@ import pytest
 from plottracer import Axes, Image, axes, load_image, read_axes
 from plottracer.axes import (
     _PLAIN,
+    _categorised,
     _engine,
     _factor,
     _in_line,
@@ -2249,3 +2250,25 @@ def test_counts_the_characters_drawn_along_a_label(
     label = _Text("1991", 9, 9, 19, end) if upwards else _Text("1991", 9, 9, end, 19)
 
     assert _lost_characters(label, ink) is lost
+
+
+def _word(text: str, x: float, y: float) -> _Text:
+    """Return a text of the given words, centred at x and y, 10 pixels high."""
+    return _Text(text, x - 4 * len(text), y - 5, x + 4 * len(text), y + 5)
+
+
+def test_reads_the_highest_evenly_spaced_row_of_words_as_categories() -> None:
+    """Categories lie at even steps below the y-axis labels; a legend need not."""
+    numbers = [_word(f"{value}", 20, 60 + 40 * value) for value in range(3)]
+    categories = [_word(name, 80 + 100 * n, 40) for n, name in enumerate("ABCD")]
+    legend = [
+        _word(name, x, 10) for name, x in (("one", 60), ("two", 90), ("six", 300))
+    ]
+    texts = [*numbers, *categories, *legend]
+
+    named, names = _categorised(texts)
+    assert names == ("A", "B", "C", "D")
+    assert [text.text for text in named if text.category] == ["0", "1", "2", "3"]
+
+    assert _categorised([*numbers, *legend]) == ([*numbers, *legend], ())
+    assert _categorised(categories) == (categories, ())  # no numbers, no y-axis

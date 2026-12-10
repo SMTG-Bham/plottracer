@@ -302,6 +302,10 @@
   dark red key, and matched in its place (#53). On the benchmark's PlotQA
   charts, markers mode rises from 0.587 to 0.743, and its p95 error from 0.15
   to 0.0028 of the range.
+- An x-axis labelled with words, such as months or countries, is read as
+  categories, in an image or a drawing, if no row of numbers is found for it,
+  and the CSV gives each curve at each category, by name (#54). The benchmark
+  scores such charts by name.
 
 ## 0.2.0 (2026-11-26)
 

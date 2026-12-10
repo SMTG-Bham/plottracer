@@ -50,6 +50,7 @@ from .axes import (
     _x_title,
     _y_column,
     _YAxis,
+    categorised,
     with_dates,
 )
 from .calibration import Calibration, Point
@@ -583,7 +584,9 @@ def read_pdf_axes(drawing: Drawing) -> Axes:
     the tick labels. A y-axis title written upwards or downwards is read
     along its lines, as written. Tick labels that are dates, such as 2020-03
     or Mar 2020, are read as days from 1970, as ``_dated`` reads them, at
-    any steps, as months differ in length.
+    any steps, as months differ in length. Without a row of numbers for the
+    x-axis, a row of words below the plot is read as categories, as
+    ``categorised`` reads them.
 
     A second y-axis, on the right, with other values than the left's, is
     read as axes of its own, as ``_right_axes`` reads it. If the only column
@@ -605,7 +608,8 @@ def read_pdf_axes(drawing: Drawing) -> Axes:
             not read as one.
     """
     texts, days = _dated(drawing.texts)
-    return with_dates(_read_pdf_axes(drawing, texts), days)
+    axes = categorised(lambda chosen: _read_pdf_axes(drawing, chosen), texts)
+    return with_dates(axes, days)
 
 
 def _read_pdf_axes(drawing: Drawing, texts: list[_Text]) -> Axes:

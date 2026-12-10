@@ -3741,3 +3741,52 @@ def test_takes_a_level_series_for_a_curve_when_n_asks_for_it(
 
     assert main([str(path), "-n", "5"]) == 1  # too many, either way
     assert "found only 2 of 5 curves" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("suffix", ["png", "pdf", "svg"])
+def test_reads_an_x_axis_of_categories(
+    suffix: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Words along the x-axis are categories, and the CSV names them (#54)."""
+    months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun"]
+    values = [3.0, 5.0, 4.0, 6.0, 7.0, 5.0]
+    figure = Figure(figsize=(6.4, 4), dpi=100)
+    axes = figure.subplots()
+    axes.plot(months, values, "-", color="C1")
+    axes.set_xlabel("Month")
+    path = tmp_path / f"months.{suffix}"
+    figure.savefig(path)
+    sidecar = tmp_path / "months.json"
+
+    assert main([str(path), "--metadata", str(sidecar)]) == 0
+    captured = capsys.readouterr()
+    assert 'x-axis "Month" with categories Jan, Feb, Mar, Apr, May, Jun' in captured.err
+    rows = list(csv.reader(captured.out.splitlines()))
+    assert rows[0] == ["Month", "y"]
+    assert [x for x, _ in rows[1:]] == months
+    np.testing.assert_allclose([float(y) for _, y in rows[1:]], values, atol=0.05)
+
+    replay = shlex.split(json.loads(sidecar.read_text())["reproduce"])
+    assert main(replay[1:]) == 0
+    assert capsys.readouterr().out == captured.out
+
+
+def test_reads_categories_of_several_words(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A category may be named in several words, as a country is."""
+    countries = ["United States", "China", "Japan", "Germany"]
+    figure = Figure(figsize=(6.4, 4), dpi=100)
+    axes = figure.subplots()
+    axes.plot(countries, [3, 5, 4, 6], "-")
+    path = tmp_path / "countries.pdf"
+    figure.savefig(path)
+
+    assert main([str(path)]) == 0
+    rows = list(csv.reader(capsys.readouterr().out.splitlines()))[1:]
+    assert rows == [
+        ["United States", "3"],
+        ["China", "5"],
+        ["Japan", "4"],
+        ["Germany", "6"],
+    ]

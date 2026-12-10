@@ -165,6 +165,27 @@ x,y
 2020-01-02T04:48,41.9
 ```
 
+#### Categories
+
+An x-axis labelled with words, such as months or countries, rather than
+numbers, is read as categories, in an image or a drawing: if no row of
+numbers is found for it, the highest row of three or more words below the
+y-axis's tick labels, at even steps, is taken for its labels. Each curve is
+then given at each category it spans, between its points, and the CSV names
+the category in the x column:
+
+```text
+plottracer: x-axis "Month" with categories Jan, Feb, Mar, Apr, May, Jun
+```
+
+```text
+Month,y
+Jan,3
+Feb,5
+```
+
+Labels written at a slant, or on two lines, are not read as categories yet.
+
 ### 3. Digitize
 
 ```bash

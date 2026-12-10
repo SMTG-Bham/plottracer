@@ -67,6 +67,32 @@ def samples_from_csv(path, queries):
     return [sampled(points, queries) for points in points_from_csv(path)]
 
 
+def label(cell):
+    """Normalise a category label for matching by name."""
+    return " ".join(str(cell).split()).casefold()
+
+
+def categories_from_csv(path, labels):
+    """Read each series at the table's category labels, or None if x is numeric.
+
+    Rows are matched to labels by name, ignoring case and runs of spaces; a
+    label without a row is missing.
+    """
+    series = defaultdict(dict)
+    with path.open() as stream:
+        reader = csv.reader(stream)
+        next(reader)
+        for row in reader:
+            try:
+                float(row[-2])
+            except ValueError:
+                series[tuple(row[:-2])][label(row[-2])] = float(row[-1])
+            else:
+                return None
+    wanted = [label(cell) for cell in labels]
+    return [np.array([s.get(name, np.nan) for name in wanted]) for s in series.values()]
+
+
 def end_gaps(path, plots, xs):
     """Return how far, in pixels, each queried x lies outside its trace's domain.
 
@@ -127,6 +153,7 @@ def score(case, results, mode):
     path = results / mode / case["id"]
     status = int(path.with_suffix(".status").read_text())
     reason = ""
+    named = False
     try:
         xs = (
             [number(v) for v in case["labels"]]
@@ -135,15 +162,22 @@ def score(case, results, mode):
         )
     except ValueError:
         reason = "non-numeric x labels"
-        xs = []
+        xs = list(range(len(case["labels"])))
+        named = not status
     if status and not reason:
         log = path.with_suffix(".log").read_text().lower()
         # The error, not the axes the CLI printed before it, says what failed.
         errors = [line for line in log.splitlines() if "error:" in line]
         reason = diagnose("\n".join(errors) or log)
-    if reason:
+    if named:  # labelled by category: scored by name, if written by name
+        rows = categories_from_csv(path.with_suffix(".csv"), case["labels"])
+        if rows is None:
+            return 0.0, [], reason
+        reason = ""
+    elif reason:
         return 0.0, [], reason
-    rows = samples_from_csv(path.with_suffix(".csv"), xs)
+    else:
+        rows = samples_from_csv(path.with_suffix(".csv"), xs)
     plots = json.loads(path.with_suffix(".json").read_bytes())["inputs"][0]["plots"]
     if not rows:
         return (
@@ -159,12 +193,16 @@ def score(case, results, mode):
     else:
         # Numeric x values enter the predicted table only when actually read on
         # the axis and within the table's query domain. Do not copy truth labels.
-        ticks = {
-            value
-            for plot in plots
-            for value, _ in plot["calibration"]["x"]["ticks"]
-            if min(xs) <= value <= max(xs)
-        }
+        ticks = (
+            set()
+            if named
+            else {
+                value
+                for plot in plots
+                for value, _ in plot["calibration"]["x"]["ticks"]
+                if min(xs) <= value <= max(xs)
+            }
+        )
         f1 = numeric_f1(ticks.union(*predictions), case["truth"])
     span = case.get("span", np.ptp(truth))
     if len(rows) != len(truth):
@@ -175,18 +213,23 @@ def score(case, results, mode):
         )
         return f1, [], cause
     errors = paired_errors(rows, truth, span)
+    return f1, errors, outcome(case, path, plots, predictions, xs, f1=f1, named=named)
+
+
+def outcome(case, path, plots, predictions, xs, *, f1, named):  # noqa: PLR0913
+    """Classify a scored run that wrote the expected number of series."""
     if all(not p for p in predictions):
-        reason = "no sampled x in trace domain"
-    elif f1 < 1:
-        reason = mismatch(case, plots, predictions, xs)
-        if (
-            reason == PARTIAL
-            and max(end_gaps(path.with_suffix(".csv"), plots, xs)) <= END_PIXELS
-        ):
-            reason = "partial coverage, ends within a pixel"
-    else:
-        reason = "complete numeric match"
-    return f1, errors, reason
+        return "no sampled x in trace domain"
+    if f1 >= 1:
+        return "complete numeric match"
+    reason = mismatch(case, plots, predictions, xs)
+    if (
+        reason == PARTIAL
+        and not named
+        and max(end_gaps(path.with_suffix(".csv"), plots, xs)) <= END_PIXELS
+    ):
+        return "partial coverage, ends within a pixel"
+    return reason
 
 
 def mismatch(case, plots, predictions, xs):

@@ -176,6 +176,9 @@ class _Table:
     ``columns`` names the x and y columns, and a third for the curves
     plotted against a second y-axis, on the right, if any are, as ``sides``
     says of each curve; ``figures`` gives the significant figures of each.
+    ``dates`` says whether x is a date, and ``categories`` names the
+    categories along x, if it is one's number, as ``_at_categories`` writes
+    the curves.
     """
 
     source: str | None
@@ -187,6 +190,7 @@ class _Table:
     figures: tuple[int, ...] = (_FIGURES, _FIGURES)
     sides: tuple[bool, ...] = ()
     dates: bool = False
+    categories: tuple[str, ...] = ()
 
 
 @dataclass
@@ -827,6 +831,7 @@ def _digitize(arguments: argparse.Namespace) -> list[_Table]:
                 figures,
                 sides,
                 dates=bool(plot.axes and plot.axes.x_dates),
+                categories=plot.axes.x_categories if plot.axes else (),
             )
         )
         if arguments.record:
@@ -1792,6 +1797,7 @@ def _vector_table(
         figures,
         sides,
         dates=bool(axes and axes.x_dates),
+        categories=axes.x_categories if axes else (),
     )
     if arguments.record:
         _record_plot(arguments, table, (calibration, positions, axes, right))
@@ -2148,11 +2154,14 @@ def _read_axes(
             else f"{_less(value, offset):g}"
             for _, value in ticks
         )
+        marks = "ticks at"
+        if axis == "x" and axes.x_categories:
+            values, marks = ", ".join(axes.x_categories), "categories"
         scale = "logarithmic " if log else ""
         titled = f' "{title}"' if title else ""
         shifted = f", offset {offset:+g}" if offset else ""
         message = (
-            f"{_prefix(name)}{scale}{axis}-axis{titled} with ticks at {values}{shifted}"
+            f"{_prefix(name)}{scale}{axis}-axis{titled} with {marks} {values}{shifted}"
         )
         print(f"plottracer: {message}", file=sys.stderr)
     x_origin, y_origin = axes.calibration.origin
@@ -2665,6 +2674,40 @@ def _write(output: Path | None, tables: Sequence[_Table], protected: set[Path]) 
     print(f"plottracer: wrote {', '.join(map(str, groups))}", file=sys.stderr)
 
 
+_CATEGORY_REACH = 0.05  # a curve this share of a step short of a category reaches it
+
+
+def _at_categories(
+    curve: npt.NDArray[np.float64], count: int
+) -> npt.NDArray[np.float64]:
+    """Return a curve at each of ``count`` categories along x, if there are any.
+
+    A category's x is its number, from 0, and its y the curve's there,
+    between its points, at each category that the curve spans, or falls
+    short of by ``_CATEGORY_REACH`` of a step or less, as a trace may stop a
+    pixel or two short of its last point; any other columns are empty.
+    Without categories, the curve is returned as it is.
+    """
+    if not count or not len(curve):
+        return curve
+    order = np.argsort(curve[:, 0], kind="stable")
+    xs, ys = curve[order, 0], curve[order, 1]
+    numbers = np.arange(count, dtype=np.float64)
+    reach = (numbers >= xs[0] - _CATEGORY_REACH) & (numbers <= xs[-1] + _CATEGORY_REACH)
+    rows = np.full((count, curve.shape[1]), np.nan)
+    rows[:, 0], rows[:, 1] = numbers, np.interp(numbers, xs, ys)
+    return np.asarray(rows[reach], dtype=np.float64)
+
+
+def _named(categories: Sequence[str]) -> Callable[[float, int], str]:
+    """Return a writer of a category's name, given its number."""
+
+    def write(value: float, _: int) -> str:
+        return categories[round(value)]
+
+    return write
+
+
 def _write_csv(file: Path | TextIO, tables: Sequence[_Table], *, panels: bool) -> None:
     """Write a common header and the rows of each source, panel and series.
 
@@ -2700,12 +2743,22 @@ def _write_csv(file: Path | TextIO, tables: Sequence[_Table], *, panels: bool) -
         if table.dates:
             across = _date_figures(table.curves)
         labels = _distinct_series(table)
-        for number, curve in enumerate(table.curves, start=1):
+        for number, traced in enumerate(table.curves, start=1):
+            curve = _at_categories(traced, len(table.categories))
             right = bool(table.sides) and table.sides[number - 1]
             along = alongs[right]
             figures = (across, along, along, along, across, across)  # as in BOUNDS
-            cell = (dates.cell, _cell, _cell, _cell, dates.cell, dates.cell)
+            cell: tuple[Callable[[float, int], str], ...] = (
+                dates.cell,
+                _cell,
+                _cell,
+                _cell,
+                dates.cell,
+                dates.cell,
+            )
             cells_of = cell if table.dates else (_cell,) * len(cell)
+            if table.categories:
+                cells_of = (_named(table.categories), *cells_of[1:])
             start = [
                 *[table.source] * sources,
                 *[table.panel or ""] * panels,

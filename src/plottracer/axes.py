@@ -149,6 +149,9 @@ class Axes:
             None if each is.
         x_dates: Whether the x-axis tick labels are dates, as ``_dated``
             reads them, so that its values are days from 1970.
+        x_categories: The names of the categories along the x-axis, in
+            order, if its tick labels are words, as ``_categorised`` reads
+            them, so that its values are their numbers, from 0; or empty.
     """
 
     calibration: Calibration
@@ -161,6 +164,7 @@ class Axes:
     right: Axes | None = None
     y_colour: Colour | None = None
     x_dates: bool = False
+    x_categories: tuple[str, ...] = ()
 
 
 class _NoTicksError(ValueError):
@@ -190,7 +194,8 @@ class _Text:
     drawn in, as a drawing gives it, or None if not known, as in an image.
     ``size`` is its font size, as a drawing gives it, or None if not known.
     ``date`` is whether it is a date, as ``_dated`` reads one, and holds
-    its days from 1970.
+    its days from 1970; ``category`` whether it names a category, as
+    ``_categorised`` reads one, and holds its number among them, from 0.
     """
 
     text: str
@@ -203,6 +208,7 @@ class _Text:
     colour: Colour | None = None
     size: float | None = None
     date: bool = False
+    category: bool = False
 
     @property
     def x(self) -> float:
@@ -354,10 +360,69 @@ def _fit_axes(image: Image, texts: list[_Text], ink: npt.NDArray[np.uint8]) -> A
     """Fit and check both axes using measured text and visible ink.
 
     Tick labels that are dates are read as days from 1970, as ``_dated``
-    reads them.
+    reads them, and, if no row of numbers is found for the x-axis, a row of
+    words below the plot as categories, as ``categorised`` reads them.
     """
     texts, days = _dated(_relabelled(image, ink, texts))
-    return with_dates(_fit_read(image, texts, ink), days)
+    axes = categorised(lambda chosen: _fit_read(image, chosen, ink), texts)
+    return with_dates(axes, days)
+
+
+def categorised(read: Callable[[list[_Text]], Axes], texts: list[_Text]) -> Axes:
+    """Return the axes that ``read`` reads from texts, along categories if need be.
+
+    If ``read`` finds no row of numbers for the x-axis, a row of words below
+    the plot is read as categories, as ``_categorised`` finds them, each at
+    its number among them, from 0, and the axes name them.
+
+    Raises:
+        ValueError: As ``read`` does, if no row of categories is found either.
+    """
+    try:
+        return read(texts)
+    except _NoTicksError as error:
+        named, names = _categorised(texts)
+        if error.axis != "x" or not names:
+            raise
+        return replace(read(named), x_categories=names)
+
+
+def _categorised(texts: Sequence[_Text]) -> tuple[list[_Text], tuple[str, ...]]:
+    """Return texts with a row of categories read as their numbers, and their names.
+
+    The row is the highest of ``MIN_TICKS`` or more words written across,
+    none a number or a date, that lie wholly below the middle of the lowest
+    number, as categories lie below the y-axis's tick labels, at even
+    steps, within ``_TICK_TOLERANCE`` of the median step, as a category
+    axis spaces them. Each word of it becomes its number among them, from
+    0, left to right. Without such a row, or numbers, the texts are
+    returned as they are, and no names.
+    """
+    numbers = [text for text in texts if _number(_reading(text))]
+    if not numbers:
+        return list(texts), ()
+    floor = min(text.y for text in numbers)
+    words = [
+        text
+        for text in texts
+        if not (_number(_reading(text)) or text.date)
+        and abs(text.slant) != _SIDEWAYS
+        and text.top < floor
+    ]
+    rows = [row for row in _groups(words, lambda t: t.y) if len(row) >= MIN_TICKS]
+    for row in reversed(rows):  # the highest first
+        row.sort(key=lambda text: text.x)
+        steps = np.diff([text.x for text in row])
+        step = float(np.median(steps))
+        if step > 0 and np.all(np.abs(steps - step) <= _TICK_TOLERANCE * step):
+            numbered = {id(text): number for number, text in enumerate(row)}
+            return [
+                replace(text, text=str(numbered[id(text)]), category=True)
+                if id(text) in numbered
+                else text
+                for text in texts
+            ], tuple(" ".join(text.text.split()) for text in row)
+    return list(texts), ()
 
 
 def _dated(texts: Sequence[_Text]) -> tuple[list[_Text], set[float]]:
@@ -872,10 +937,13 @@ def _lost_characters(label: _Text, ink: npt.NDArray[np.uint8]) -> bool:
     raised minus sign of an exponent, but a label of digits whose last is
     raised, as ``_exponent`` finds, is a power, whose signs are read from
     the ink, so it lost none. Nor did a label slanted ``_TILT`` degrees or
-    more, read turned level, as its box, upright, can hold ink of others.
+    more, read turned level, as its box, upright, can hold ink of others, or
+    a category's, whose number is not what is drawn.
     """
-    if abs(label.slant) >= _TILT or (
-        _DIGITS.fullmatch(_reading(label)) and _exponent(ink, label)
+    if (
+        label.category
+        or abs(label.slant) >= _TILT
+        or (_DIGITS.fullmatch(_reading(label)) and _exponent(ink, label))
     ):
         return False
     height = ink.shape[0]

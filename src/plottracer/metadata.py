@@ -186,7 +186,7 @@ def calibration_record(
 
     A second y-axis, on the right, of the axes read is described too, as
     ``y2_record`` describes it, and the colour that marks each y-axis, if
-    any.
+    any, and the names of the categories along x, if any.
     """
     if axes:
         xs, ys = list(axes.x_ticks), list(axes.y_ticks)
@@ -197,11 +197,10 @@ def calibration_record(
         ys = [(p[1], d[1]) for p, d in zip(pixels, points, strict=True)]
         titles = None, None
         offsets = 0.0, 0.0
+    record_x = replace(_fitted_axis(xs, titles[0], calibration, 0), offset=offsets[0])
     record: dict[str, object] = {
         "source": source,
-        "x": asdict(
-            replace(_fitted_axis(xs, titles[0], calibration, 0), offset=offsets[0])
-        ),
+        "x": asdict(record_x),
         "y": _coloured(
             asdict(
                 replace(_fitted_axis(ys, titles[1], calibration, 1), offset=offsets[1])
@@ -209,6 +208,8 @@ def calibration_record(
             axes.y_colour if axes else None,
         ),
     }
+    if axes and axes.x_categories:
+        record["x"] = {**asdict(record_x), "categories": list(axes.x_categories)}
     if axes and axes.right:
         record["y2"] = y2_record(axes.right)
     return record
@@ -338,6 +339,7 @@ def recorded_axes(
             offsets[1],
             right=right,
             y_colour=_colour(y),
+            x_categories=tuple(map(str, x.get("categories", ()))),
         )
         return axes, region
     except _PlaceError:
