@@ -119,7 +119,7 @@ plotqa_0015,PlotQA dot-line,hinted,0.75,"partial coverage, ends within a pixel",
 plotqa_0015,PlotQA dot-line,markers,0.8888888888888888,"partial coverage, ends within a pixel",8
 plotqa_0026,PlotQA dot-line,automatic,0.0,series detection or count,0
 plotqa_0026,PlotQA dot-line,hinted,0.0,series detection or count,0
-plotqa_0026,PlotQA dot-line,markers,0.6666666666666666,partial coverage of labelled x positions,4
+plotqa_0026,PlotQA dot-line,markers,1.0,complete numeric match,8
 plotqa_0037,PlotQA dot-line,automatic,0.9090909090909091,partial coverage of labelled x positions,10
 plotqa_0037,PlotQA dot-line,hinted,0.9090909090909091,"partial coverage, ends within a pixel",10
 plotqa_0037,PlotQA dot-line,markers,0.9090909090909091,"partial coverage, ends within a pixel",10
@@ -130,8 +130,8 @@ plotqa_0059,PlotQA dot-line,automatic,0.0,series detection or count,0
 plotqa_0059,PlotQA dot-line,hinted,0.0,series detection or count,0
 plotqa_0059,PlotQA dot-line,markers,1.0,complete numeric match,8
 plotqa_0070,PlotQA dot-line,automatic,1.0,complete numeric match,10
-plotqa_0070,PlotQA dot-line,hinted,1.0,complete numeric match,9
-plotqa_0070,PlotQA dot-line,markers,1.0,complete numeric match,8
+plotqa_0070,PlotQA dot-line,hinted,1.0,complete numeric match,10
+plotqa_0070,PlotQA dot-line,markers,1.0,complete numeric match,9
 plotqa_0081,PlotQA dot-line,automatic,1.0,complete numeric match,8
 plotqa_0081,PlotQA dot-line,hinted,0.8571428571428571,"partial coverage, ends within a pixel",6
 plotqa_0081,PlotQA dot-line,markers,0.8571428571428571,"partial coverage, ends within a pixel",6
@@ -143,7 +143,7 @@ plotqa_0103,PlotQA dot-line,hinted,0.8888888888888888,"partial coverage, ends wi
 plotqa_0103,PlotQA dot-line,markers,0.8888888888888888,"partial coverage, ends within a pixel",8
 plotqa_0114,PlotQA dot-line,automatic,1.0,complete numeric match,12
 plotqa_0114,PlotQA dot-line,hinted,0.9090909090909091,"partial coverage, ends within a pixel",10
-plotqa_0114,PlotQA dot-line,markers,0.8,partial coverage of labelled x positions,8
+plotqa_0114,PlotQA dot-line,markers,1.0,complete numeric match,12
 plotqa_0115,PlotQA dot-line,automatic,0.9230769230769231,partial coverage of labelled x positions,13
 plotqa_0115,PlotQA dot-line,hinted,0.8333333333333334,partial coverage of labelled x positions,11
 plotqa_0115,PlotQA dot-line,markers,1.0,complete numeric match,13
@@ -160,7 +160,7 @@ plotqa_0159,PlotQA dot-line,automatic,0.8,"partial coverage, ends within a pixel
 plotqa_0159,PlotQA dot-line,hinted,0.8,"partial coverage, ends within a pixel",6
 plotqa_0159,PlotQA dot-line,markers,0.8,"partial coverage, ends within a pixel",6
 plotqa_0170,PlotQA dot-line,automatic,0.4,numeric mismatch at sampled positions,8
-plotqa_0170,PlotQA dot-line,hinted,0.5,partial coverage of labelled x positions,5
+plotqa_0170,PlotQA dot-line,hinted,0.5,"partial coverage, ends within a pixel",6
 plotqa_0170,PlotQA dot-line,markers,0.6666666666666666,"partial coverage, ends within a pixel",5
 plotqa_0181,PlotQA dot-line,automatic,0.8333333333333334,partial coverage of labelled x positions,11
 plotqa_0181,PlotQA dot-line,hinted,0.8333333333333334,partial coverage of labelled x positions,11
@@ -176,7 +176,7 @@ plotqa_0214,PlotQA dot-line,hinted,0.0,series detection or count,0
 plotqa_0214,PlotQA dot-line,markers,0.0,one or more empty marker series,0
 plotqa_0225,PlotQA dot-line,automatic,0.8571428571428571,numeric mismatch at sampled positions,12
 plotqa_0225,PlotQA dot-line,hinted,0.8571428571428571,partial coverage of labelled x positions,9
-plotqa_0225,PlotQA dot-line,markers,1.0,complete numeric match,9
+plotqa_0225,PlotQA dot-line,markers,0.8888888888888888,"partial coverage, ends within a pixel",10
 plotqa_0226,PlotQA dot-line,automatic,0.0,series detection or count,0
 plotqa_0226,PlotQA dot-line,hinted,0.8888888888888888,partial coverage of labelled x positions,8
 plotqa_0226,PlotQA dot-line,markers,0.8888888888888888,partial coverage of labelled x positions,7
@@ -287,7 +287,7 @@ plotqa_0581,PlotQA dot-line,hinted,0.8571428571428571,"partial coverage, ends wi
 plotqa_0581,PlotQA dot-line,markers,0.8571428571428571,"partial coverage, ends within a pixel",6
 plotqa_0592,PlotQA dot-line,automatic,1.0,complete numeric match,8
 plotqa_0592,PlotQA dot-line,hinted,0.6666666666666666,"partial coverage, ends within a pixel",4
-plotqa_0592,PlotQA dot-line,markers,0.6666666666666666,partial coverage of labelled x positions,4
+plotqa_0592,PlotQA dot-line,markers,0.8571428571428571,"partial coverage, ends within a pixel",5
 plotqa_0603,PlotQA dot-line,automatic,1.0,complete numeric match,8
 plotqa_0603,PlotQA dot-line,hinted,0.8571428571428571,partial coverage of labelled x positions,6
 plotqa_0603,PlotQA dot-line,markers,0.8571428571428571,"partial coverage, ends within a pixel",6
@@ -311,7 +311,7 @@ plotqa_0669,PlotQA dot-line,hinted,1.0,complete numeric match,7
 plotqa_0669,PlotQA dot-line,markers,1.0,complete numeric match,7
 plotqa_0670,PlotQA dot-line,automatic,1.0,output series count differs,0
 plotqa_0670,PlotQA dot-line,hinted,0.0,no sampled x in trace domain,0
-plotqa_0670,PlotQA dot-line,markers,0.5,partial coverage of labelled x positions,3
+plotqa_0670,PlotQA dot-line,markers,0.8,"partial coverage, ends within a pixel",5
 plotqa_0681,PlotQA dot-line,automatic,0.0,series detection or count,0
 plotqa_0681,PlotQA dot-line,hinted,0.0,series detection or count,0
 plotqa_0681,PlotQA dot-line,markers,0.8888888888888888,"partial coverage, ends within a pixel",8
@@ -320,13 +320,13 @@ plotqa_0692,PlotQA dot-line,hinted,0.8571428571428571,"partial coverage, ends wi
 plotqa_0692,PlotQA dot-line,markers,0.8571428571428571,"partial coverage, ends within a pixel",6
 plotqa_0703,PlotQA dot-line,automatic,0.9230769230769231,"partial coverage, ends within a pixel",12
 plotqa_0703,PlotQA dot-line,hinted,0.9230769230769231,"partial coverage, ends within a pixel",12
-plotqa_0703,PlotQA dot-line,markers,0.9230769230769231,partial coverage of labelled x positions,11
+plotqa_0703,PlotQA dot-line,markers,0.9230769230769231,"partial coverage, ends within a pixel",12
 plotqa_0714,PlotQA dot-line,automatic,1.0,complete numeric match,10
 plotqa_0714,PlotQA dot-line,hinted,0.8888888888888888,"partial coverage, ends within a pixel",8
 plotqa_0714,PlotQA dot-line,markers,0.8888888888888888,"partial coverage, ends within a pixel",8
 plotqa_0725,PlotQA dot-line,automatic,0.0,series detection or count,0
 plotqa_0725,PlotQA dot-line,hinted,0.0,series detection or count,0
-plotqa_0725,PlotQA dot-line,markers,0.6666666666666666,partial coverage of labelled x positions,5
+plotqa_0725,PlotQA dot-line,markers,0.7142857142857143,partial coverage of labelled x positions,7
 plotqa_0736,PlotQA dot-line,automatic,0.0,axis reading or calibration,0
 plotqa_0736,PlotQA dot-line,hinted,0.0,series detection or count,0
 plotqa_0736,PlotQA dot-line,markers,0.6666666666666666,"partial coverage, ends within a pixel",2
@@ -356,7 +356,7 @@ plotqa_0814,PlotQA dot-line,hinted,0.8571428571428571,"partial coverage, ends wi
 plotqa_0814,PlotQA dot-line,markers,0.8571428571428571,"partial coverage, ends within a pixel",6
 plotqa_0825,PlotQA dot-line,automatic,1.0,complete numeric match,12
 plotqa_0825,PlotQA dot-line,hinted,0.9090909090909091,"partial coverage, ends within a pixel",10
-plotqa_0825,PlotQA dot-line,markers,1.0,complete numeric match,10
+plotqa_0825,PlotQA dot-line,markers,1.0,complete numeric match,12
 plotqa_0836,PlotQA dot-line,automatic,1.0,complete numeric match,14
 plotqa_0836,PlotQA dot-line,hinted,0.9230769230769231,"partial coverage, ends within a pixel",12
 plotqa_0836,PlotQA dot-line,markers,0.8333333333333334,"partial coverage, ends within a pixel",11
@@ -397,7 +397,7 @@ plotqa_0958,PlotQA dot-line,automatic,1.0,complete numeric match,14
 plotqa_0958,PlotQA dot-line,hinted,0.9230769230769231,"partial coverage, ends within a pixel",12
 plotqa_0958,PlotQA dot-line,markers,0.9230769230769231,"partial coverage, ends within a pixel",12
 plotqa_0969,PlotQA dot-line,automatic,1.0,complete numeric match,12
-plotqa_0969,PlotQA dot-line,hinted,0.9090909090909091,partial coverage of labelled x positions,9
+plotqa_0969,PlotQA dot-line,hinted,0.9090909090909091,"partial coverage, ends within a pixel",10
 plotqa_0969,PlotQA dot-line,markers,0.9090909090909091,"partial coverage, ends within a pixel",10
 plotqa_0980,PlotQA dot-line,automatic,1.0,complete numeric match,14
 plotqa_0980,PlotQA dot-line,hinted,1.0,complete numeric match,14
