@@ -2685,11 +2685,22 @@ def _at_categories(
     A category's x is its number, from 0, and its y the curve's there,
     between its points, at each category that the curve spans, or falls
     short of by ``_CATEGORY_REACH`` of a step or less, as a trace may stop a
-    pixel or two short of its last point; any other columns are empty.
-    Without categories, the curve is returned as it is.
+    pixel or two short of its last point; any other columns are empty. A
+    curve of at most a point for each category, as bars and markers give,
+    each nearest its own, gives each point at its category instead, as
+    grouped bars lie beside theirs, with the bounds of its y; bounds of x
+    between categories mean nothing. Without categories, the curve is
+    returned as it is.
     """
     if not count or not len(curve):
         return curve
+    nearest = np.round(curve[:, 0])
+    if len(np.unique(nearest)) == len(curve):  # a point for each category
+        inside = (nearest >= 0) & (nearest < count)
+        rows = np.array(curve[inside], dtype=np.float64)
+        rows[:, 0] = nearest[inside]
+        rows[:, len(_XY) + BOUNDS.index("x_low") :] = np.nan
+        return rows[np.argsort(rows[:, 0])]
     order = np.argsort(curve[:, 0], kind="stable")
     xs, ys = curve[order, 0], curve[order, 1]
     numbers = np.arange(count, dtype=np.float64)

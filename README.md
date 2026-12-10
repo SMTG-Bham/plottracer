@@ -184,7 +184,12 @@ Jan,3
 Feb,5
 ```
 
-Labels written at a slant, or on two lines, are not read as categories yet.
+Bars, and markers with `--error-bars`, give each bar or marker at its
+nearest category, with the bounds of its y, so grouped bars beside a
+category keep to it. If the lowest numbers lie in a row of two or more, as an
+x-axis's too few tick labels do, words below them, such as a legend's, are
+not taken for categories. Labels written at a slant, or on two lines, are
+not read as categories yet.
 
 ### 3. Digitize
 

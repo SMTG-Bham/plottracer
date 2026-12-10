@@ -392,16 +392,22 @@ def _categorised(texts: Sequence[_Text]) -> tuple[list[_Text], tuple[str, ...]]:
 
     The row is the highest of ``MIN_TICKS`` or more words written across,
     none a number or a date, that lie wholly below the middle of the lowest
-    number, as categories lie below the y-axis's tick labels, at even
+    y-axis tick label, as categories lie below them, at even
     steps, within ``_TICK_TOLERANCE`` of the median step, as a category
     axis spaces them. Each word of it becomes its number among them, from
     0, left to right. Without such a row, or numbers, the texts are
-    returned as they are, and no names.
+    returned as they are, and no names; and so they are if two or more
+    numbers lie wholly below that label, as an x-axis's too few tick labels
+    do, as a legend below them is no axis's. The y-axis's tick labels are
+    the most numbers that end at one place, as they are aligned right.
     """
     numbers = [text for text in texts if _number(_reading(text))]
     if not numbers:
         return list(texts), ()
-    floor = min(text.y for text in numbers)
+    column = max(_groups(numbers, lambda t: t.right), key=len)
+    floor = min(text.y for text in column)
+    if sum(text.top < floor for text in numbers) > 1:
+        return list(texts), ()
     words = [
         text
         for text in texts

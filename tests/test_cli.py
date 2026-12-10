@@ -3795,3 +3795,55 @@ def test_reads_categories_of_several_words(
         ["Japan", "4"],
         ["Germany", "6"],
     ]
+
+
+@pytest.mark.parametrize("suffix", ["png", "pdf"])
+def test_does_not_read_a_legend_below_too_few_tick_labels_as_categories(
+    suffix: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Two numbers along x are an axis's, so a legend below them is no category."""
+    figure = Figure(figsize=(6.4, 4.8), dpi=100)
+    axes = figure.subplots()
+    for offset, name in enumerate(["Alpha", "Beta", "Gamma"]):
+        axes.plot([0, 10], [offset, offset + 2], label=name)
+    axes.set_xticks([0, 10])
+    figure.legend(ncol=3, loc="lower center")
+    figure.subplots_adjust(bottom=0.2)
+    path = tmp_path / f"legend.{suffix}"
+    figure.savefig(path)
+
+    assert main([str(path), "-n", "3"]) == 1
+    assert "found no row of 3 or more numbers" in capsys.readouterr().err
+
+
+def test_gives_grouped_bars_and_error_bars_at_their_categories(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Bars beside their category, and markers' bounds, keep to their category."""
+    regions = ["North", "South", "East", "West"]
+    x = np.arange(4)
+    figure = Figure(figsize=(6.4, 4), dpi=100)
+    axes = figure.subplots()
+    axes.bar(x - 0.2, [3, 5, 4, 6], 0.4, color="C0")
+    axes.bar(x + 0.2, [2, 4, 5, 3], 0.4, color="C1")
+    axes.set_xticks(x, regions)
+    path = tmp_path / "grouped.png"
+    figure.savefig(path)
+
+    assert main([str(path), "--bars", "-n", "2"]) == 0
+    rows = list(csv.DictReader(capsys.readouterr().out.splitlines()))
+    assert [row["x"] for row in rows] == regions * 2
+    heights = [float(row["y"]) for row in rows]
+    np.testing.assert_allclose(heights, [3, 5, 4, 6, 2, 4, 5, 3], atol=0.05)
+
+    figure = Figure(figsize=(6.4, 4), dpi=100)
+    axes = figure.subplots()
+    axes.errorbar(regions, [3, 5, 4, 6], yerr=0.5, fmt="o", color="C0", capsize=3)
+    path = tmp_path / "errors.png"
+    figure.savefig(path)
+
+    assert main([str(path), "--error-bars", "-n", "1"]) == 0
+    rows = list(csv.DictReader(capsys.readouterr().out.splitlines()))
+    assert [row["x"] for row in rows] == regions
+    lows = [float(row["y_low"]) for row in rows]
+    np.testing.assert_allclose(lows, [2.5, 4.5, 3.5, 5.5], atol=0.05)
