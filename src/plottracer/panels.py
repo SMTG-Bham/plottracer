@@ -20,6 +20,7 @@ from .digitize import AXIS_MARGIN, Image, _Box, _framed_area, ink_mask
 _LINE_LENGTH = 0.1  # axis lines span this fraction of the image's shorter side or more
 _LABEL_REACH = 0.25  # a label lies this fraction of its axes' size from their corner
 _LINED_UP = 0.05  # boxes whose ends lie this fraction of their size apart line up
+_DOMINANT = 4  # a plot's box is this many times a legend frame's area beside it
 _TICK_RUN = 2  # tick marks run on this many columns or more from a plot's box
 _LABEL_PAD = 2  # tick labels lie within this many times their marks' length
 # A label, such as (a), a), a. or a, or a character or none in brackets, as
@@ -114,9 +115,10 @@ def read_panels(image: Image) -> list[Panel]:
     only on a plot beside it, as plots that share an axis often are, takes
     that axis from the plot, as ``_read_sharing`` reads it. A plot whose axes
     cannot be read, such as a colour bar, is left out with a warning. If
-    none of them can be read, the boxes may be no plots' axes, such as a
+    none of them can be read, and one box is far larger than the others, as
+    ``_one_dominant`` finds, the others may be no plots' axes, such as a
     legend's frame beside the axes of one plot, and the image is read as
-    one plot, if it can be.
+    one plot, with a warning, if it can be.
 
     Each plot's label is painted over in the background colour, inside its
     axes, in the image of the plot in which its curves are traced, so it is
@@ -166,13 +168,21 @@ def read_panels(image: Image) -> list[Panel]:
         if len(errors) == len(unread):
             break
         unread = list(errors)
-    if not read:
-        # The boxes may be no plots' axes, such as a legend's frame beside
-        # one plot, which then has a part too small to hold its tick labels.
+    if not read and _one_dominant(boxes):
+        # The small boxes may be no plots' axes, such as a legend's frame
+        # beside one plot, whose part they cut short of its tick labels.
         try:
-            return _one_plot(image, None)
+            plots = _one_plot(image, None)
         except ValueError:
             pass
+        else:
+            warnings.warn(
+                f"read the image as one plot, as none of the {len(boxes)} panels "
+                "found could be read, the others smaller than one, as a legend's "
+                "frame is",
+                stacklevel=2,
+            )
+            return plots
     height = image.shape[0]
     for index, problem in sorted(errors.items()):
         box = pieces[index].box
@@ -213,6 +223,18 @@ def _piece(image: Image, box: _Box, part: _Box, boxes: Sequence[_Box]) -> _Piece
     }
     texts = [text for text in texts if text not in others]
     return _Piece(box, part, piece, texts, _label(texts, box.within(part), height))
+
+
+def _one_dominant(boxes: Sequence[_Box]) -> bool:
+    """Return whether one box is ``_DOMINANT`` times the area of every other.
+
+    A plot's axes and a legend's frame beside them are such boxes, while
+    the panels of a figure are mostly alike in size.
+    """
+    areas = sorted(
+        ((box.bottom - box.top) * (box.right - box.left) for box in boxes), reverse=True
+    )
+    return areas[0] >= _DOMINANT * areas[1]
 
 
 def _one_plot(image: Image, box: _Box | None) -> list[Panel]:

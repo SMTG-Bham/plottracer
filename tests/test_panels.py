@@ -2,7 +2,6 @@
 
 import dataclasses
 import string
-import warnings
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -643,6 +642,12 @@ def test_calibrates_the_inset_of_a_plot(
     assert np.all(np.abs(data - points) <= 1.5 * pixel)
 
 
+def _unread(*_: object) -> Axes:
+    """Fail to read a panel's axes, as from a part cut short of its labels."""
+    msg = "found no column of 3 or more numbers to read as y-axis ticks"
+    raise ValueError(msg)
+
+
 def test_reads_the_whole_image_if_no_panel_can_be(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -655,15 +660,42 @@ def test_reads_the_whole_image_if_no_panel_can_be(
     texts = ticks(box, ["0", "1", "2"], ["0", "1", "2"])
     image = figure(texts, boxes=[box, legend])
     read_parts(monkeypatch, image, texts)
+    monkeypatch.setattr(panels, "_read_sharing", _unread)
 
-    def unread(*_: object) -> Axes:
-        msg = "found no column of 3 or more numbers to read as y-axis ticks"
-        raise ValueError(msg)
-
-    monkeypatch.setattr(panels, "_read_sharing", unread)
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")  # no panel is said to be left out
+    with pytest.warns(UserWarning, match="read the image as one plot") as caught:
         (found,) = read_panels(image)
 
+    assert len(caught) == 1  # no panel is said to be left out
     assert found.image is image
     assert [value for _, value in found.axes.y_ticks] == [0, 1, 2]
+
+
+def test_reads_no_figure_of_unread_panels_as_one_plot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Panels alike in size are a figure's, though the whole would read."""
+    texts = ticks(GRID[2], ["0", "1", "2"], ["0", "1", "2"])
+    image = figure(texts, boxes=GRID[2:])
+    read_parts(monkeypatch, image, texts)
+    monkeypatch.setattr(panels, "_read_sharing", _unread)
+
+    with (
+        pytest.warns(UserWarning, match="left out the panel"),
+        pytest.raises(ValueError, match="cannot read the axes of any of the 2 panels"),
+    ):
+        read_panels(image)
+
+
+def test_refuses_a_plot_beside_a_legend_frame_that_cannot_be_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    box, legend = _Box(20, 300, 60, 580), _Box(360, 400, 0, 200)
+    image = figure([], boxes=[box, legend])
+    read_parts(monkeypatch, image, [])
+    monkeypatch.setattr(panels, "_read_sharing", _unread)
+
+    with (
+        pytest.warns(UserWarning, match="left out the panel"),
+        pytest.raises(ValueError, match="cannot read the axes of any of the 2 panels"),
+    ):
+        read_panels(image)
