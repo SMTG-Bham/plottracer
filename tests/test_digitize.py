@@ -32,7 +32,7 @@ from plottracer import (
     trace_curves,
     trace_series,
 )
-from plottracer.digitize import _classify, _depth, _Key, _sized, _spread_markers
+from plottracer.digitize import _classify, _depth, _hued, _Key, _sized, _spread_markers
 
 type Function = Callable[[npt.NDArray[np.float64]], npt.NDArray[np.float64]]
 
@@ -1632,3 +1632,26 @@ def test_does_not_scale_a_key_to_dashes() -> None:
     key = _Key(shape, shape, 0, 7, 10.0, 10.0)
 
     assert _sized(key, dashes) is key
+
+
+@pytest.mark.parametrize("colour", [(85, 107, 47), (176, 48, 96)])
+def test_keeps_ink_of_a_colour_apart_from_grey_text(
+    colour: tuple[int, int, int],
+) -> None:
+    """Grey text lies near an olive or a dark red, but not near enough (#53)."""
+    paper = np.array([255, 255, 255])
+    offset = np.array(colour) - paper
+    pixels = np.array(
+        [
+            offset,  # the colour itself
+            np.round(offset * 0.4),  # an edge, blended with the paper
+            [-187, -187, -187],  # grey text, #444444
+            [-150, -150, -150],
+        ],
+        dtype=np.float32,
+    )[np.newaxis]
+    levels = np.ones(pixels.shape[:2], dtype=np.float32)
+    kept = _hued(pixels, offset.astype(np.float64), levels)
+    assert kept.tolist() == [[1, 1, 0, 0]]
+    grey = np.array([-187, -187, -187], dtype=np.float64)
+    assert _hued(pixels, grey, levels).tolist() == [[0, 0, 1, 1]]  # grey is grey

@@ -296,6 +296,12 @@
   like one, and a notice says so (#55).
 - Tick labels that span years, such as financial years written 2008-09, are
   not read as dates, though they are written as ISO months are (#69).
+- With `-m`, a legend key is scaled to its colour's markers in the plot from
+  ink that lies nearer its colour than grey does, so that the letters of grey
+  text, round and alike, are no longer taken for the markers of an olive or
+  dark red key, and matched in its place (#53). On the benchmark's PlotQA
+  charts, markers mode rises from 0.587 to 0.743, and its p95 error from 0.15
+  to 0.0028 of the range.
 
 ## 0.2.0 (2026-11-26)
 

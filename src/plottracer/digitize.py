@@ -1048,9 +1048,11 @@ def find_marker_series(
     if the legend lies in the plot area.
 
     A legend key whose colour no other key has is scaled to the size of its
-    colour's markers in the plot, as ``_sized`` finds it, and that colour's
-    markers that the left or bottom edge of the plot area cuts through, which
-    no marker found covers, are added, as ``_cut_markers`` finds them.
+    colour's markers in the plot, as ``_sized`` finds it, among the ink
+    within ``_KEY_HUES`` of the colour, as ``_hued`` keeps it, and that
+    colour's markers that the left or bottom edge of the plot area cuts
+    through, which no marker found covers, are added, as ``_cut_markers``
+    finds them.
 
     Args:
         image: Colour image of a plot.
@@ -1116,12 +1118,15 @@ def _marker_series(
         for (shape, mask), colour, (x, y) in zip(shapes, colours, keys, strict=True)
     ]
     _warn_alike(keys, found)
-    area = _ink_levels(_offsets(plot), palette)
+    plot_offsets = _offsets(plot)
+    area = _ink_levels(plot_offsets, palette)
     # A key's colour shows its markers alone only if no other key has it.
     shared = Counter(key.colour for key in found)
     alone = [key.legend and shared[key.colour] == 1 for key in found]
     found = [
-        _sized(key, area[key.colour]) if own else key
+        _sized(key, _hued(plot_offsets, palette[key.colour], area[key.colour]))
+        if own
+        else key
         for key, own in zip(found, alone, strict=True)
     ]
     markers = [
@@ -3491,6 +3496,32 @@ def _ink_levels(
         np.where(shown & (nearest == index), levels[..., index], 0).astype(np.float32)
         for index in range(len(palette))
     ]
+
+
+def _hued(
+    offsets: npt.NDArray[np.float32],
+    colour: npt.NDArray[np.float64],
+    levels: npt.NDArray[np.float32],
+) -> npt.NDArray[np.float32]:
+    """Return the levels of a colour's ink only where it lies nearest the colour.
+
+    Ink of another colour may lie within ``_INK_ANGLE`` of a colour, as grey
+    text does of a dark red or an olive, and its letters, round and alike,
+    may be taken for markers of the colour's. So ink must lie within half
+    the colour's angle from grey of it, at least 1 and at most
+    ``_KEY_HUES`` degrees, so that grey lies outside; a marker's edges,
+    blended with the background, keep its colour's direction from it.
+    ``offsets`` are the pixels' colours less the background's, and
+    ``colour`` is the colour's.
+    """
+    unit = colour / np.linalg.norm(colour)
+    grey = math.degrees(math.acos(min(abs(float(unit.sum())) / math.sqrt(3), 1)))
+    angle = min(max(grey / 2, 1), _KEY_HUES)
+    along = offsets @ unit.astype(np.float32)
+    cosines = along / np.maximum(np.linalg.norm(offsets, axis=2), 1)
+    return np.where(cosines >= math.cos(math.radians(angle)), levels, 0).astype(
+        np.float32
+    )
 
 
 def _sized(key: _Key, levels: npt.NDArray[np.float32]) -> _Key:
