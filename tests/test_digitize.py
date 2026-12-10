@@ -2,6 +2,7 @@
 
 import contextlib
 import itertools
+import math
 import re
 import struct
 import warnings
@@ -38,6 +39,8 @@ from plottracer.digitize import (
     _greyscale,
     _hued,
     _Key,
+    _key_palette,
+    _KeyColour,
     _sized,
     _spread_markers,
 )
@@ -1614,6 +1617,9 @@ def test_an_empty_colour_lies_no_depth_inside_itself() -> None:
         (_discs([(100, 100), (300, 120), (500, 90)]), 13),  # 13 across: scaled
         (_discs([(100, 100), (300, 120), (500, 90)], radius=3), 7),  # like the key
         (_discs([(100, 100)]), 13),  # one, in the key's own hue, is its marker
+        (_discs([(100, 100), (-2, 150)]), 13),  # the other cut by an axis
+        # Two unlike round pieces, neither near their median: none is a marker.
+        (_discs([(100, 100)]) | _discs([(300, 120)], radius=2), 7),
         (np.zeros((300, 1000), dtype=np.bool_), 7),
     ],
 )
@@ -1675,3 +1681,31 @@ def test_tells_a_greyscale_image_by_its_ink(
     image[280, :] = 0  # an axis line
 
     assert _greyscale(image) is greyscale
+
+
+@pytest.mark.parametrize(
+    ("degrees", "spread", "colours"),
+    [
+        (7, 0.1, 2),  # olive and dark goldenrod, drawn losslessly
+        (7, 8, 1),  # one colour, spread by a JPEG's noise
+        (12, 15, 2),  # no colours further apart than _KEY_HUES are one
+        (4, 0.1, 1),
+    ],
+)
+def test_gathers_keys_of_one_colour_within_their_spread(
+    degrees: float, spread: float, colours: int
+) -> None:
+    """Keys of near hues are told apart, unless noise spreads them as far (#112)."""
+    turned = math.radians(degrees)
+    first = np.array([-100.0, -100.0, -200.0])
+    axis = np.cross(first, [1.0, 0.0, 0.0])
+    axis /= np.linalg.norm(axis)
+    # Rodrigues' rotation of the first colour about an axis across it.
+    second = first * math.cos(turned) + np.cross(axis, first) * math.sin(turned)
+
+    palette, indices = _key_palette(
+        [_KeyColour(first, spread), _KeyColour(second, 0.1)]
+    )
+
+    assert len(palette) == colours
+    assert indices == [0, colours - 1]

@@ -123,6 +123,7 @@ _KEY_WIDE = 1.5  # a key this many times as wide as tall may have a line through
 _KEY_LINE = 3  # the line runs on this many pixels or more beyond the key's marker
 _KEY_LINE_LEVEL = 0.25  # its pixels this far from the line's level are the marker's
 _KEY_ALIKE = 5  # key colours this many degrees apart or less are one colour
+_KEY_SPREAD = 0.9  # the share of a key's strongest pixels whose angle is its spread
 _KEY_HUES = 10  # a colour's ink in a plot lies at most this many degrees from it
 _INK_ANGLE = 20  # ink lies this many degrees or less from its colour
 _MARKER_SCORE = 0.6  # a marker correlates with its key's this well or better
@@ -3458,9 +3459,7 @@ def _key_piece(
     return pieces == pieces[rows[nearest], columns[nearest]], top, left
 
 
-def _key_colour(
-    offsets: npt.NDArray[np.float32], key: Point
-) -> npt.NDArray[np.float64]:
+def _key_colour(offsets: npt.NDArray[np.float32], key: Point) -> _KeyColour:
     """Return the colour of a key's marker, less the background's.
 
     The marker is the piece of ink, differing from the background by at least
@@ -3468,44 +3467,63 @@ def _key_colour(
     ``_key_piece`` finds it. Its colour lies in the direction of its
     strongest pixels, those at least half as far from the background in some
     channel as the furthest, and as far as any of its pixels reaches that
-    way.
+    way. Its spread is the angle within which ``_KEY_SPREAD`` of those
+    pixels lie of that direction: next to nothing in a lossless image,
+    whose marker is filled with its colour, but some degrees in a JPEG.
     """
     strength = np.abs(offsets).max(axis=2)
     piece, top, left = _key_piece(strength >= _CONTRAST, key)
     rows, columns = np.nonzero(piece)
     colours = offsets[rows + top, columns + left].astype(np.float64)
     strengths = strength[rows + top, columns + left]
-    direction = colours[strengths >= strengths.max() / 2].sum(axis=0)
+    strong = colours[strengths >= strengths.max() / 2]
+    direction = strong.sum(axis=0)
     direction /= np.linalg.norm(direction)
-    return np.asarray(direction * float((colours @ direction).max()))
+    cosines = strong @ direction / np.linalg.norm(strong, axis=1)
+    angles = np.degrees(np.arccos(np.clip(cosines, -1, 1)))
+    return _KeyColour(
+        np.asarray(direction * float((colours @ direction).max())),
+        float(np.percentile(angles, 100 * _KEY_SPREAD)),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _KeyColour:
+    """A key's colour, less the background's, and its spread, in degrees."""
+
+    colour: npt.NDArray[np.float64]
+    spread: float
 
 
 def _key_palette(
-    colours: Sequence[npt.NDArray[np.float64]],
+    colours: Sequence[_KeyColour],
 ) -> tuple[npt.NDArray[np.float64], list[int]]:
     """Gather the keys' colours, less the background's, into the markers' colours.
 
     Colours lying at most ``_KEY_ALIKE`` degrees apart, seen from the
-    background, are one colour, as far from the background as the furthest
-    of them. Darker and lighter colours of near hues, such as olive and dark
-    goldenrod, or black and a dark olive, lie further apart than that.
+    background, or within the spread of either, as a JPEG's noise spreads
+    them, but at most ``_KEY_HUES``, are one colour, as far from the
+    background as the furthest of them. Darker and lighter colours of near
+    hues, such as olive and dark goldenrod, or black and a dark olive, lie
+    further apart than that, unless their spread is as wide.
 
     Returns:
         The colours, less the background's, and the index of each key's.
     """
-    palette: list[npt.NDArray[np.float64]] = []
+    palette: list[_KeyColour] = []
     indices = []
-    for colour in colours:
+    for key in colours:
         for index, other in enumerate(palette):
-            if _angle(colour, other) <= _KEY_ALIKE:
-                if np.linalg.norm(colour) > np.linalg.norm(other):
-                    palette[index] = colour
+            alike = min(max(_KEY_ALIKE, key.spread, other.spread), _KEY_HUES)
+            if _angle(key.colour, other.colour) <= alike:
+                if np.linalg.norm(key.colour) > np.linalg.norm(other.colour):
+                    palette[index] = key
                 indices.append(index)
                 break
         else:
             indices.append(len(palette))
-            palette.append(colour)
-    return np.array(palette), indices
+            palette.append(key)
+    return np.array([key.colour for key in palette]), indices
 
 
 def _angle(first: npt.NDArray[np.float64], second: npt.NDArray[np.float64]) -> float:
@@ -3588,11 +3606,12 @@ def _sized(key: _Key, levels: npt.NDArray[np.float32]) -> _Key:
     areas = stats[1:, cv2.CC_STAT_AREA]
     sizes = stats[1:, [cv2.CC_STAT_WIDTH, cv2.CC_STAT_HEIGHT]].max(axis=1)
     alike = _round(blobs)
+    if np.any(alike):
+        alike[alike] = _within(areas[alike], _ALIKE_BLOBS) & _within(
+            sizes[alike], _ALIKE_BLOBS
+        )
     if not np.any(alike):
         return key
-    alike[alike] = _within(areas[alike], _ALIKE_BLOBS) & _within(
-        sizes[alike], _ALIKE_BLOBS
-    )
     ratio = float(np.median(sizes[alike])) / key.size
     if 1 / _ALIKE_BLOBS <= ratio <= _ALIKE_BLOBS:
         return key
