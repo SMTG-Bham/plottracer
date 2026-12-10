@@ -608,11 +608,29 @@ def find_series(image: Image, origin: Point = (0, 0)) -> list[Series]:
         ``find_colours`` gives them, and the curves of colours of several,
         each colour's in the order ``trace_series`` gives them, come in among
         them by their pixels, counting those of a run of pixels that curves
-        share a share each, the most first.
+        share a share each, the most first. The markers of a colour that
+        mark points of its lines, as ``_marking`` finds them, come last.
 
     Warns:
         UserWarning: If a colour looks like markers alone, but they cannot be
             found so, as ``_markers_alone`` finds them.
+    """
+    series, marking = series_and_markers(image, origin)
+    return [*series, *marking]
+
+
+def series_and_markers(
+    image: Image, origin: Point = (0, 0)
+) -> tuple[list[Series], list[Series]]:
+    """Return the series of a plot, as ``find_series`` does, and apart, lines' markers.
+
+    The markers of a colour that mark points of its lines, as ``_marking``
+    finds them, are no series of their own: a line drawn with markers, as
+    ``"o-"`` draws one, counts once among the curves.
+
+    Returns:
+        The series, less those markers, in the order ``find_series`` gives
+        them; and those markers.
     """
     colours = _curve_colours(image, origin)
     masks, found, ink, left, top = _masks(image, colours, origin)
@@ -621,13 +639,21 @@ def find_series(image: Image, origin: Point = (0, 0)) -> list[Series]:
         _drawn(area, in_colour, colour)
         for in_colour, colour in zip(masks, found, strict=True)
     ]
+    marking = [_marking(pairs) for pairs in styled]
+    styled = [
+        [pair for pair in pairs if pair[0] is not marks]
+        for pairs, marks in zip(styled, marking, strict=True)
+    ]
     queues = [[pairs[0] for pairs in styled if len(pairs) == 1]]
     queues += [pairs for pairs in styled if len(pairs) > 1]
     every: list[Series] = []
     while any(queues):
         first = max((queue for queue in queues if queue), key=lambda queue: queue[0][1])
         every.append(first.pop(0)[0])
-    return [series for series in every if len(series.points)]
+    return (
+        [series for series in every if len(series.points)],
+        [marks for marks in marking if marks is not None],
+    )
 
 
 def trace_curve(image: Image, origin: Point = (0, 0)) -> npt.NDArray[np.float64]:
@@ -3010,9 +3036,7 @@ def _styled(
     See ``trace_series`` for what the curves are. Markers, by ``_blobs``,
     taking the line to be as wide as ``_THIN`` of the runs of the colour's
     pixels are tall, are left out of the pixels that make the curves, and,
-    if there are curves too, come first, as a series of their own, unless
-    they mark points of the curves, as ``_on_lines`` finds, when the curves
-    alone are the series. The
+    if there are curves too, come first, as a series of their own. The
     curve's pixels are in a part of an image ``height`` pixels tall, from
     its top left ``corner``.
     """
@@ -3037,8 +3061,7 @@ def _styled(
         # (c + 0.5, height - r - 0.5).
         points = centres * (1, -1) + (left + 0.5, height - top - 0.5)
         series = Series(colour, "markers", size, points[np.argsort(points[:, 0])])
-        if not _on_lines(series.points, traced, size):
-            found.append((series, float(np.count_nonzero(marked))))
+        found.append((series, float(np.count_nonzero(marked))))
     if len(found) + len(curves) > 1:
         return found + [
             (
@@ -3052,6 +3075,18 @@ def _styled(
     alone: tuple[Style, float] = described[0] if described else ("markers", 0.0)
     series = Series(colour, *alone, _follow(in_colour, left, top, height))
     return [(series, float(np.count_nonzero(in_curve)))]
+
+
+def _marking(styled: list[tuple[Series, float]]) -> Series | None:
+    """Return a colour's series of markers, if they mark points of its lines.
+
+    See ``_on_lines``.
+    """
+    marks = [series for series, _ in styled if series.style == "markers"]
+    lines = [series.points for series, _ in styled if series.style != "markers"]
+    if len(marks) == 1 and lines and _on_lines(marks[0].points, lines, marks[0].width):
+        return marks[0]
+    return None
 
 
 def _on_lines(

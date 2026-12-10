@@ -289,7 +289,8 @@
   line, so that `-n` counts it once; markers scattered about a line of their
   colour, such as data about a fit, are still a series of their own (#52). On
   the benchmark's ChartX charts, 11 such charts had a line counted twice and
-  another series left out.
+  another series left out. The markers can still be chosen with
+  `-c COLOUR:markers`, and the option printed for the line names its style.
 - When `-n` asks for more curves than are left once reference lines are taken
   out, they are looked for again with them, as a nearly level series looks
   like one, and a notice says so (#55).

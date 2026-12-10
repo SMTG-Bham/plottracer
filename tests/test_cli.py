@@ -2460,7 +2460,12 @@ def test_metadata_reproduces_single_plot(
     def unexpected(*_args: object, **_kwargs: object) -> None:
         pytest.fail("replay attempted to discover axes, click points or rank colours")
 
-    for name in ("read_panels", "read_pdf_axes", "find_series", "find_pdf_series"):
+    for name in (
+        "read_panels",
+        "read_pdf_axes",
+        "series_and_markers",
+        "find_pdf_series",
+    ):
         monkeypatch.setattr(cli, name, unexpected)
     monkeypatch.setattr(interactive, "pick_points", unexpected)
     # Recording a replay must also retain the calibration for a later replay.
@@ -3664,9 +3669,18 @@ def test_takes_markers_on_a_line_as_that_line(
     assert main([str(path), "-n", "2"]) == 0
     captured = capsys.readouterr()
     colours = next(line for line in captured.err.splitlines() if "colours:" in line)
-    assert sorted(colours.split()[3::2]) == ["008000", "ff0000"]  # neither markers
+    options = colours.split()[3::2]
+    assert sorted(options) == ["008000:dashed", "ff0000:solid"]  # neither markers
     rows = list(csv.reader(captured.out.splitlines()))[1:]
     assert {row[0] for row in rows} == {"1", "2"}
+
+    # The markers are still there to choose, and the options replay the lines.
+    assert main([str(path), "-c", "008000:markers"]) == 0
+    marks = list(csv.reader(capsys.readouterr().out.splitlines()))[1:]
+    assert len(marks) == len(x)
+    replay = [arg for option in options for arg in ("-c", option)]
+    assert main([str(path), *replay]) == 0
+    assert capsys.readouterr().out == captured.out
 
 
 def test_keeps_markers_scattered_about_a_line_of_their_colour(

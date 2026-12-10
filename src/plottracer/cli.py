@@ -45,9 +45,9 @@ from .digitize import (
     find_error_bars,
     find_marker_error_bars,
     find_marker_series,
-    find_series,
     load_image,
     remove_grid,
+    series_and_markers,
     trace_areas,
     trace_bars,
     trace_curves,
@@ -1328,15 +1328,16 @@ def _found_series(
     shaped = trace_areas if filling == "area" else trace_bars
     filled = _area_colours(image, origin) if filling else []
     with _warnings_printed(_prefix(panel), arguments.record):
-        every = find_series(image, origin)
+        every, marking = series_and_markers(image, origin)
     every = [*(shaped(image, filled, origin) if filled else []), *every]
     found = _found(
         every,
         arguments,
         panel,
         lambda: _hinted(_left_out(image, origin, filled=bool(filling))),
+        marking,
     )
-    return found, _options(found, every)
+    return found, _options(found, [*every, *marking])
 
 
 def _trace_ranges(
@@ -2205,12 +2206,15 @@ def _found(
     arguments: argparse.Namespace,
     panel: str | None,
     left_out: Callable[[], str] = str,
+    marking: Sequence[Series] = (),
 ) -> list[Series]:
     """Return the first series found, and print the -c options to reuse if -n was given.
 
     The -n options are kept per panel for subsequent inputs in a batch.
     ``left_out`` says what was left out and why, if anything, as
-    ``_left_out`` does, to explain finding too few.
+    ``_left_out`` does, to explain finding too few. ``marking`` holds the
+    markers of lines, which are no series of their own, but which the
+    options name their lines' styles apart from.
 
     Raises:
         ValueError: If fewer series were found than were asked for.
@@ -2228,7 +2232,7 @@ def _found(
     found = list(every[:wanted])
     found.sort(key=lambda s: legends.closest(s.colour, arguments.legend))
     if count is not None or arguments.record:
-        written = _options(found, every)
+        written = _options(found, [*every, *marking])
         selectors = [_selector(option) for option in written]
         if arguments.record:
             arguments.measured[panel] = found, selectors
