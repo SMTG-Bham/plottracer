@@ -73,6 +73,9 @@ _MIN_CURVE_FRACTION = 0.75  # a curve has at least this many pixels per column
 _MIN_INK_FRACTION = 0.5  # or a thin one this much ink per column, at full strength
 _CONTRAST = 64  # a curve differs from the background by this much in some channel
 _AREA_DEPTH = 4  # a colour whose pixels lie this deep inside its shapes fills areas
+_LINE_SPAN = 0.5  # a thick line reaches across this fraction of the plot or more
+_THICK_LINE = 0.05  # and is at most this fraction of the plot's height thick
+_LEVEL_EDGE = 0.25  # bars or areas end this fraction of their columns at one row
 _BAR_SLACK = 2  # the edges and sizes of bars this many pixels apart or less are alike
 _LINE_SPAN = 0.6  # straight lines across this fraction of the plot are grid lines
 _LINE_GAP = 13  # and their gaps, such as dashes or curves over them, are this short
@@ -2116,9 +2119,40 @@ def _fills_areas(in_colour: npt.NDArray[np.bool_]) -> bool:
 
 
 def _depth(in_colour: npt.NDArray[np.bool_]) -> float:
-    """Return the median distance of a colour's pixels from its edge."""
+    """Return the median distance of a colour's pixels from its edge.
+
+    A line drawn thick, as a high resolution draws one, is no deeper than
+    ``_AREA_DEPTH`` by this, so it is not taken to fill areas. It is one
+    if the colour reaches across ``_LINE_SPAN`` of the plot's width or
+    more, no thicker than ``_THICK_LINE`` of its height, twice the depth
+    that only a twentieth of its pixels exceed, with a median of at most
+    three times that thickness of pixels in each column it shows in; and if
+    no more than ``_LEVEL_EDGE`` of those columns end at its lowest row, or
+    begin at its highest, as the bars and areas that fill down to an axis,
+    or hang from one, do.
+    """
+    if not np.any(in_colour):
+        return 0.0
     depth = cv2.distanceTransform(in_colour.astype(np.uint8), cv2.DIST_L2, 3)
-    return float(np.median(depth[in_colour])) if np.any(in_colour) else 0.0
+    median = float(np.median(depth[in_colour]))
+    if median <= _AREA_DEPTH:
+        return median
+    thickness = 2 * float(np.percentile(depth[in_colour], 95))
+    counts = np.count_nonzero(in_colour, axis=0)
+    shown = np.flatnonzero(counts)
+    height, width = in_colour.shape
+    rows = in_colour[:, shown]
+    tops = rows.argmax(axis=0)
+    bottoms = height - 1 - rows[::-1].argmax(axis=0)
+    level = max(np.mean(bottoms >= bottoms.max() - 2), np.mean(tops <= tops.min() + 2))
+    if (
+        np.ptp(shown) >= _LINE_SPAN * width
+        and thickness <= _THICK_LINE * height
+        and np.median(counts[shown]) <= 3 * thickness
+        and level <= _LEVEL_EDGE
+    ):
+        return min(median, _AREA_DEPTH)
+    return median
 
 
 def _bands(

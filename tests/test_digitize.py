@@ -32,7 +32,7 @@ from plottracer import (
     trace_curves,
     trace_series,
 )
-from plottracer.digitize import _classify, _spread_markers
+from plottracer.digitize import _classify, _depth, _spread_markers
 
 type Function = Callable[[npt.NDArray[np.float64]], npt.NDArray[np.float64]]
 
@@ -1593,3 +1593,7 @@ def test_classifies_large_images_by_blocks_of_rows(
     monkeypatch.setattr(digitize, "_BLOCK", 1000)  # a few rows a block
     np.testing.assert_array_equal(_classify(image, colours), whole)
     assert len(np.unique(whole)) == 3
+
+
+def test_an_empty_colour_lies_no_depth_inside_itself() -> None:
+    assert _depth(np.zeros((10, 10), dtype=np.bool_)) == 0

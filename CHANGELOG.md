@@ -256,6 +256,9 @@
 - A few markers a colour are found when one of them is overlapped by another
   colour's, or when they reach across a quarter of the plot, as on PlotQA's
   charts whose first markers sit on the y-axis (#110).
+- A line drawn many pixels thick, as one is at 1200 dpi, is traced rather than
+  left out as filling areas: it reaches across the plot, thin beside its
+  height, and does not end at one row as bars and areas do (#111).
 
 ## 0.2.0 (2026-11-26)
 

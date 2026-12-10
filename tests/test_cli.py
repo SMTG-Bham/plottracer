@@ -3393,3 +3393,22 @@ def test_refuses_dates_given_so_they_cannot_be_read(
     with pytest.raises(SystemExit):
         main([str(path), *hints, *extra])
     assert message in capsys.readouterr().err
+
+
+def test_traces_a_line_drawn_many_pixels_thick(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A line 25 pixels wide, as at 1200 dpi, was taken for a filled area (#111)."""
+    figure = Figure(figsize=(6.4, 4))
+    axes = figure.subplots()
+    x = np.linspace(0, 10, 200)
+    axes.plot(x, np.sin(x) + 1.5, linewidth=9)  # 25 pixels at 200 dpi
+    path = tmp_path / "thick.png"
+    figure.savefig(path, dpi=200)
+
+    assert main([str(path)]) == 0
+    rows = np.array(list(csv.reader(capsys.readouterr().out.splitlines()))[1:], float)
+    inside = rows[(rows[:, 0] >= 0.2) & (rows[:, 0] <= 9.8)]  # beyond, the caps
+    assert len(inside) > 750
+    errors = np.abs(inside[:, 1] - np.sin(inside[:, 0]) - 1.5)
+    assert np.percentile(errors, 99) < 0.02  # 1% of the range
