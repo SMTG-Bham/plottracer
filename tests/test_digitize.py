@@ -32,7 +32,7 @@ from plottracer import (
     trace_curves,
     trace_series,
 )
-from plottracer.digitize import _classify
+from plottracer.digitize import _classify, _spread_markers
 
 type Function = Callable[[npt.NDArray[np.float64]], npt.NDArray[np.float64]]
 
@@ -1544,6 +1544,43 @@ def test_load_image_rejects_blank_images(
     cv2.imwrite(str(path), np.full((10, 20, 3), colour, dtype=np.uint8))
     with pytest.raises(ValueError, match="single colour"):
         load_image(path)
+
+
+def _discs(
+    centres: Sequence[tuple[int, int]], radius: int = 6
+) -> npt.NDArray[np.bool_]:
+    """Return a 300 by 1000 mask of filled discs at (column, row) centres."""
+    mask = np.zeros((300, 1000), dtype=np.uint8)
+    for centre in centres:
+        cv2.circle(mask, centre, radius, 1, -1)
+    return mask.astype(np.bool_)
+
+
+@pytest.mark.parametrize(
+    ("centres", "touched", "spread"),
+    [
+        # Three dots, one touched by other ink, as by an overlapping marker.
+        ([(300, 100), (600, 150), (900, 50)], (300, 100), True),
+        # Three dots across 30% of the plot, the rest of it empty.
+        ([(500, 100), (650, 150), (800, 50)], None, True),
+        # A legend's keys, stacked in a column.
+        ([(900, 50), (900, 80), (900, 110)], None, False),
+        # One dot clear and two touched: too few clear of other ink.
+        ([(100, 50), (400, 80), (950, 140)], (100, 50), False),
+    ],
+)
+def test_finds_few_markers_spread_across_the_plot(
+    centres: list[tuple[int, int]], touched: tuple[int, int] | None, *, spread: bool
+) -> None:
+    """A colour too sparse to span the plot still counts as markers (#110)."""
+    in_colour = _discs(centres)
+    ink = in_colour.copy()
+    if touched is not None:
+        column, row = touched
+        ink[row - 2 : row + 2, column + 6 : column + 20] = True  # a line beside it
+    if not spread and touched is not None:  # the last dot is touched too
+        ink[138:142, 956:970] = True
+    assert _spread_markers(in_colour, ink) == spread
 
 
 def test_classifies_large_images_by_blocks_of_rows(

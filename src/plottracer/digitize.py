@@ -101,7 +101,8 @@ _ROUND = 0.5  # a round blob is this many times as wide across as along, or more
 _LONE_SHARE = 0.5  # markers alone hold this fraction of their colour's pixels or more
 _EVEN = 0.15  # blobs this fraction or less from their usual spacing are evenly spaced
 _EVEN_SHARE = 0.75  # and the dashes or dots of a line this fraction of them, or more
-_MARKER_SPREAD = 0.5  # markers too few to span the plot reach across this much of it
+_MIN_CLEAR = 2  # of markers too few to span the plot, this many stand clear or more
+_MARKER_SPREAD = 0.25  # markers too few to span the plot reach across this much of it
 _BLOCK = 1 << 18  # pixels worked on at a time, to bound the memory each takes
 _COVERED = 0.9  # markers alone cover this fraction of their colour's pixels or more
 _THIN = 0.25  # this share of a curve's runs, or more, are no taller than its line
@@ -2327,9 +2328,10 @@ def _spread_markers(
     round and alike, as ``_markers_alone`` finds them, holding
     ``_LONE_SHARE`` of the pixels or more; they reach across
     ``_MARKER_SPREAD`` of the plot's width or more, as the keys of a legend,
-    stacked in a column, do not; and ``_MIN_MARKERS`` of them stand clear of
-    other ink, of which ``ink`` holds the pixels, as ``_stands_clear`` finds,
-    as the blends where a translucent line crosses a band do not.
+    stacked in a column, do not; and ``_MIN_CLEAR`` of them stand clear of
+    other ink, as ``_stands_clear`` finds, ``ink`` holding its pixels: as
+    markers that overlap others' leave some, but the blends where a
+    translucent line crosses a band do not.
     """
     labelled = cv2.connectedComponentsWithStats(
         _without_specks(in_colour).astype(np.uint8)
@@ -2349,7 +2351,7 @@ def _spread_markers(
             _stands_clear(blobs, ink, stats[label], int(label))
             for label in np.flatnonzero(alike) + 1
         )
-        >= _MIN_MARKERS
+        >= _MIN_CLEAR
     )
 
 
