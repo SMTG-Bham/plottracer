@@ -18,6 +18,7 @@ from plottracer.axes import (
     _PLAIN,
     _categorised,
     _contrast,
+    _date_parts,
     _engine,
     _evenly_stepped,
     _factor,
@@ -27,6 +28,7 @@ from plottracer.axes import (
     _merged,
     _number,
     _padded,
+    _parted_lines,
     _read_sideways,
     _read_small_ticks,
     _read_text,
@@ -2340,3 +2342,54 @@ def test_still_refuses_labels_whose_decimal_points_were_lost(
     ]
     with pytest.raises(ValueError, match="OCR lost characters"):
         _whole(lost, _contrast(image), "y")
+
+
+def test_places_dates_run_together_on_their_ink() -> None:
+    """OCR's box of dates run together may take in the end of the label before.
+
+    The dates lie on the pieces of ink between, not where their characters
+    would put them, and with no ink to go by they take their characters'
+    share of the box (#69).
+    """
+    ink = np.zeros((40, 200), dtype=np.uint8)
+    for left, right in ((0, 4), (20, 60), (80, 120), (140, 180), (196, 200)):
+        ink[22:34, left:right] = 255
+    text = _Text("Mar 2020 May 2020 Jul 2020", 0, 4, 200, 20)
+
+    placed = [(part.text, part.left, part.right) for part in _date_parts(text, ink)]
+
+    assert placed == [
+        ("Mar 2020", 20, 60),
+        ("May 2020", 80, 120),
+        ("Jul 2020", 140, 180),
+    ]
+    unplaced = _date_parts(text, None)
+    assert [part.left for part in unplaced] == pytest.approx(
+        [0, 200 * 9 / 26, 200 * 18 / 26]
+    )
+
+
+def test_parts_a_line_of_labels_run_together(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each piece of a line that OCR misread whole is read again, if it holds text."""
+    image = np.full((40, 200, 3), 255, dtype=np.uint8)
+    for left in (20, 80, 140):
+        image[22:34, left : left + 40] = 0
+    readings = iter(("Mar 2020", " ", "Jul 2020"))
+
+    def recognise(_patch: Image, **_options: bool) -> SimpleNamespace:
+        return SimpleNamespace(txts=[next(readings)], scores=[0.9])
+
+    monkeypatch.setattr(axes, "_engine", lambda: recognise)
+    ink = np.asarray(image[..., 0] == 0, dtype=np.uint8) * 255
+    line = _Text("[a 0 0 021", 0, 4, 200, 20)
+    title = _Text("Year", 0, 30, 40, 40)
+
+    parted = _parted_lines(image, ink, [title, line])
+
+    assert parted is not None
+    assert [(text.text, text.left) for text in parted] == [
+        ("Year", 0),
+        ("Mar 2020", 20),
+        ("Jul 2020", 140),
+    ]
+    assert _parted_lines(image, ink, [title]) is None

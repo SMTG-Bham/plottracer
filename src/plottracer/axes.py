@@ -1,5 +1,6 @@
 """Read the axes of a plot from the text in its image."""
 
+import contextlib
 import functools
 import itertools
 import math
@@ -25,6 +26,7 @@ SMALL_IMAGE = 400
 
 _FAINT_LINE = 38  # minimum contrast from the background for subpixel axis lines
 _AXIS_SPAN = 0.45  # minimum fraction of rows or columns occupied by an axis
+_LABEL_GAP = 0.4  # labels run into one line lie this many times its height apart
 
 MIN_TICKS = 3
 """Fewest labelled ticks read on each axis, so that a misread label shows."""
@@ -337,6 +339,10 @@ def _read_axes(image: Image, texts: list[_Text], *, retry_small: bool = True) ->
     try:
         return _fit_axes(image, texts, ink_mask(image))
     except _NoTicksError:
+        parted = _parted_lines(image, ink_mask(image), texts)
+        if parted is not None:
+            with contextlib.suppress(_NoTicksError):
+                return _fit_axes(image, parted, ink_mask(image))
         if not retry_small or max(image.shape[:2]) > SMALL_IMAGE:
             raise
         faint = np.max(np.abs(image - np.median(image.reshape(-1, 3), axis=0)), axis=2)
@@ -365,7 +371,7 @@ def _fit_axes(image: Image, texts: list[_Text], ink: npt.NDArray[np.uint8]) -> A
     reads them, and, if no row of numbers is found for the x-axis, a row of
     words below the plot as categories, as ``categorised`` reads them.
     """
-    texts, days = _dated(_relabelled(image, ink, texts))
+    texts, days = _dated(_relabelled(image, ink, texts), ink)
     axes = categorised(lambda chosen: _fit_read(image, chosen, ink), texts)
     return with_dates(axes, days)
 
@@ -491,18 +497,21 @@ def _categorised(texts: Sequence[_Text]) -> tuple[list[_Text], tuple[str, ...]]:
     return list(texts), ()
 
 
-def _dated(texts: Sequence[_Text]) -> tuple[list[_Text], set[float]]:
+def _dated(
+    texts: Sequence[_Text], ink: npt.NDArray[np.uint8] | None = None
+) -> tuple[list[_Text], set[float]]:
     """Return texts with dates as days from 1970, if ``MIN_TICKS`` or more are dates.
 
     A date is a text that ``dates.label`` reads as one, such as 2020-03 or
-    Mar 2020. With fewer, the texts are returned as they are, as they are
-    if every date is a span of years, such as 2008-09, as ``dates.years``
-    finds.
+    Mar 2020, and a text of dates run together is parted, as
+    ``_date_parts`` parts it in the image's ``ink``, if given. With fewer,
+    the texts are returned as they are, as they are if every date is a span
+    of years, such as 2008-09, as ``dates.years`` finds.
 
     Returns:
         The texts, and the days of those that are dates.
     """
-    texts = [part for text in texts for part in _date_parts(text)]
+    texts = [part for text in texts for part in _date_parts(text, ink)]
     days = [dates.label(text.text) for text in texts]
     named = [
         text.text for text, day in zip(texts, days, strict=True) if day is not None
@@ -515,23 +524,55 @@ def _dated(texts: Sequence[_Text]) -> tuple[list[_Text], set[float]]:
     ], {float(day) for day in days if day is not None}
 
 
-def _date_parts(text: _Text) -> list[_Text]:
+def _date_parts(text: _Text, ink: npt.NDArray[np.uint8] | None) -> list[_Text]:
     """Return a text of dates run together, such as Mar 2020 May 2020, parted.
 
-    The dates are those that ``dates.spans`` finds, and each takes the part
-    of the text's box that its characters do. Any other text is returned as
-    it is.
+    The dates are those that ``dates.spans`` finds. Each lies on a piece of
+    the text's ink, as ``_ink_pieces`` finds them, if there are as many
+    pieces as dates, and otherwise takes the part of the text's box that its
+    characters do. Any other text is returned as it is.
     """
-    width = (text.right - text.left) / max(len(text.text), 1)
+    spans = dates.spans(text.text)
+    pieces = _ink_pieces(ink, text) if ink is not None and len(spans) > 1 else []
+    if len(pieces) == len(spans):
+        places = [(text.left + start, text.left + end) for start, end in pieces]
+    else:
+        width = (text.right - text.left) / max(len(text.text), 1)
+        places = [
+            (text.left + first * width, text.left + last * width)
+            for first, last in spans
+        ]
     return [
-        replace(
-            text,
-            text=text.text[first:last],
-            left=text.left + first * width,
-            right=text.left + last * width,
-        )
-        for first, last in dates.spans(text.text)
+        replace(text, text=text.text[first:last], left=left, right=right)
+        for (first, last), (left, right) in zip(spans, places, strict=True)
     ] or [text]
+
+
+def _ink_pieces(ink: npt.NDArray[np.uint8], text: _Text) -> list[tuple[int, int]]:
+    """Return the pieces of a level text's ink, from the left of its box.
+
+    Ink less than ``_LABEL_GAP`` times the box's height apart is one piece,
+    as the characters and words of a label are, but not labels run together.
+    A piece at either end of the box less than half as wide as the widest is
+    left out, as OCR's box may take in the end of the label beside it.
+    """
+    height = ink.shape[0]
+    top = max(height - math.ceil(text.top), 0)
+    bottom = height - math.floor(text.bottom)
+    left = max(math.floor(text.left), 0)
+    runs = _strips(ink[top:bottom, left : math.ceil(text.right)].any(axis=0))
+    pieces: list[tuple[int, int]] = []
+    for start, end in runs:
+        if pieces and start - pieces[-1][1] < _LABEL_GAP * (bottom - top):
+            pieces[-1] = (pieces[-1][0], end)
+        else:
+            pieces.append((start, end))
+    widest = max((end - start for start, end in pieces), default=0)
+    while len(pieces) > 1 and 2 * (pieces[0][1] - pieces[0][0]) < widest:
+        pieces.pop(0)
+    while len(pieces) > 1 and 2 * (pieces[-1][1] - pieces[-1][0]) < widest:
+        pieces.pop()
+    return pieces
 
 
 def with_dates(axes: Axes, days: set[float]) -> Axes:
@@ -717,6 +758,62 @@ def _read_text(image: Image, *, flip: bool = True) -> list[_Text]:
         _boxed(text, box, float(score), height)
         for box, text, score in zip(found.boxes, found.txts, found.scores, strict=True)
     ]
+
+
+def _parted_lines(
+    image: Image, ink: npt.NDArray[np.uint8], texts: Sequence[_Text]
+) -> list[_Text] | None:
+    """Return the lines of text with level lines that run labels together parted.
+
+    OCR can take a row of tick labels with words in them, such as Jan 2020
+    and Mar 2020, for one line, and then misread it whole. Its labels lie
+    further apart than its words: a line tilted less than ``_TILT`` degrees
+    whose ink, in its box, has ``MIN_TICKS`` or more pieces at least
+    ``_LABEL_GAP`` times the box's height apart is read again piece by
+    piece. Pieces that OCR reads nothing in are left out.
+
+    Returns:
+        The lines, with any such line replaced by its pieces, or None if
+        there is no such line.
+    """
+    height = image.shape[0]
+    parted: list[_Text] = []
+    found = False
+    for text in texts:
+        pieces = _ink_pieces(ink, text)
+        if abs(text.slant) >= _TILT or len(pieces) < MIN_TICKS:
+            parted.append(text)
+            continue
+        found = True
+        top = max(height - math.ceil(text.top), 0)
+        bottom = height - math.floor(text.bottom)
+        left = max(math.floor(text.left), 0)
+        for start, end in pieces:
+            patch = cv2.copyMakeBorder(
+                image[top:bottom, max(left + start - 2, 0) : left + end + 2],
+                4,
+                4,
+                4,
+                4,
+                cv2.BORDER_REPLICATE,
+            )
+            read = _engine()(
+                cv2.cvtColor(patch, cv2.COLOR_RGB2BGR),
+                use_det=False,
+                use_cls=False,
+                return_word_box=False,
+            )
+            if read.txts and read.txts[0].strip():
+                parted.append(
+                    replace(
+                        text,
+                        text=_normal(read.txts[0]),
+                        left=left + start,
+                        right=left + end,
+                        score=float(read.scores[0]),
+                    )
+                )
+    return parted if found else None
 
 
 def _strips(mask: npt.NDArray[np.bool_]) -> list[tuple[int, int]]:
@@ -1004,10 +1101,11 @@ def _lost_characters(label: _Text, ink: npt.NDArray[np.uint8]) -> bool:
     raised, as ``_exponent`` finds, is a power, whose signs are read from
     the ink, so it lost none. Nor did a label slanted ``_TILT`` degrees or
     more, read turned level, as its box, upright, can hold ink of others, or
-    a category's, whose number is not what is drawn.
+    a category's or a date's, whose number is not what is drawn.
     """
     if (
         label.category
+        or label.date
         or abs(label.slant) >= _TILT
         or (_DIGITS.fullmatch(_reading(label)) and _exponent(ink, label))
     ):

@@ -144,15 +144,17 @@ falls on a whole day once rounded as other values are, and otherwise a date
 and time to the minute. Give every point's x as a date, or none of them, and
 dates cannot be used with `--log x`.
 
-In a PDF, SVG or other drawing, an x-axis labelled with dates is read
-by itself: ISO dates such as `2020-03` or `2020-03-15`, with a time such as
+An x-axis labelled with dates is read by itself: ISO dates such as `2020-03` or `2020-03-15`, with a time such as
 `2020-03-15 12:00` too, and English months with their years, such as
 `Mar 2020` or `March 2020`. A date without its day is the first of its month,
 and labels a month or two apart may be at steps of different days. The ticks
-are printed as dates and the CSV gives x as dates, as with `-p`. Dates are
-not yet read from the labels of an image, as OCR runs such labels together,
-nor are labels of a year alone, which are read as plain numbers; give the
-points with `-p` instead.
+are printed as dates and the CSV gives x as dates, as with `-p`. In an
+image, OCR can run a row of such labels together, or misread the row
+whole; plottracer parts it at the gaps between labels, which lie further
+apart than the words of one, and reads each again. Labels that touch, as
+long ISO dates every two months can at the usual size, cannot be parted,
+nor are labels of a year alone read as dates, but as plain numbers; give
+the points with `-p` instead.
 
 ```bash
 plottracer prices.png -p 2020-01-01,0 -p 2020-07-01,0 -p 2020-01-01,100 \

@@ -348,6 +348,12 @@
   own pixels' colours, at most 10 degrees. A key whose colour has only two
   pieces in the plot, unlike in size, is no longer scaled to nothing, which
   failed with an OpenCV error.
+- Dates are read from an image's x-axis labels too, such as 2020-03 or Mar
+  2020: a row of labels that OCR runs together, or misreads whole, is parted
+  at the gaps between them and each read again, and dates run together are
+  placed on their own ink, not by their characters' share of the line. A
+  legend key is no longer taken from a character of a word beside it on the
+  same line (#69).
 
 ## 0.2.0 (2026-11-26)
 

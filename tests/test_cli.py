@@ -3655,9 +3655,17 @@ def test_finds_markers_drawn_larger_than_their_legend_keys(
         np.testing.assert_allclose([float(r["y"]) for r in own], values, atol=0.05)
 
 
-@pytest.mark.parametrize("suffix", ["pdf", "svg"])
 @pytest.mark.parametrize(
-    ("form", "months"), [("%Y-%m", 1), ("%b %Y", 2), ("%Y-%m-%d", 2)]
+    ("form", "months", "suffix"),
+    [
+        *(
+            (form, months, suffix)
+            for suffix in ("pdf", "svg")
+            for form, months in (("%Y-%m", 1), ("%b %Y", 2), ("%Y-%m-%d", 2))
+        ),
+        ("%Y-%m", 2, "png"),
+        ("%b %Y", 2, "png"),
+    ],
 )
 def test_reads_an_x_axis_labelled_with_dates(
     form: str,
@@ -3666,9 +3674,11 @@ def test_reads_an_x_axis_labelled_with_dates(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Dated tick labels in a drawing are read as dates, a month or so apart (#69).
+    """Dated tick labels are read as dates, a month or so apart (#69).
 
-    Labelled every two months, the labels run together in the drawing.
+    Labelled every two months, the labels run together in the drawing, and
+    OCR reads a row of labels with words in them, such as Jan 2020, as one
+    line in a PNG, which is parted at the gaps between them.
     """
     figure = Figure(figsize=(6.4, 4), dpi=100)
     axes = figure.subplots()
@@ -3693,7 +3703,8 @@ def test_reads_an_x_axis_labelled_with_dates(
     rows = list(csv.reader(captured.out.splitlines()))[1:]
     found = np.array([dates.parse(x) for x, _ in rows])
     values = np.array([float(y) for _, y in rows])
-    np.testing.assert_allclose(values, 2 + np.sin((found - days[0]) / 30), atol=0.02)
+    near = 0.05 if suffix == "png" else 0.02  # a PNG's line caps reach past its ends
+    np.testing.assert_allclose(values, 2 + np.sin((found - days[0]) / 30), atol=near)
     assert found.min() < days[0] + 1
     assert found.max() > days[-1] - 1
     replay = shlex.split(json.loads(sidecar.read_text())["reproduce"])

@@ -19,6 +19,7 @@ _MIN_UNIFORM = 0.85  # fraction of the sampled legend width in one ink
 _NUMBERED = 3  # a column of this many keys labelled with numbers is a legend
 _LONG_KEY = 1.0  # times as long as its row is tall, unlike a tick mark
 _SQUARE_KEY = 0.5  # as tall as this times its width, as a marker is, unlike a tick mark
+_GLYPHS = 2  # a word this many times as wide as a sample in it holds more than it
 
 
 @dataclass(frozen=True)
@@ -190,8 +191,24 @@ def raster_entries(image: Image, texts: Sequence[_Text] | None = None) -> list[E
 
 
 def _matched_entries(image: Image, texts: Sequence[_Text]) -> list[Entry]:
-    """Pair individual samples with adjacent words before testing alignment."""
+    """Pair individual samples with adjacent words before testing alignment.
+
+    A sample whose centre lies within another word's box on the same line,
+    a word over ``_GLYPHS`` times as wide as it, is a character of that
+    word, as of a row of tick labels that OCR read in pieces, and no key;
+    OCR may read a key alone as a word, such as a dot.
+    """
     shapes = _shapes(image)
+    within = [
+        [
+            text
+            for text in texts
+            if text.left < (box[0] + box[2]) / 2 < text.right
+            and text.bottom < (box[1] + box[3]) / 2 < text.top
+            and text.right - text.left > _GLYPHS * (box[2] - box[0])
+        ]
+        for box, _ in shapes
+    ]
     entries = []
     missing = []
     for text in texts:
@@ -200,8 +217,11 @@ def _matched_entries(image: Image, texts: Sequence[_Text]) -> list[Entry]:
         em = text.top - text.bottom
         options = [
             (box, colour)
-            for box, colour in shapes
-            if 0 <= text.left - box[2] <= 2 * em
+            for (box, colour), words in zip(shapes, within, strict=True)
+            if not any(
+                word is not text and abs(word.y - text.y) < 0.43 * em for word in words
+            )
+            and 0 <= text.left - box[2] <= 2 * em
             and abs((box[1] + box[3]) / 2 - text.y) < 0.43 * em
             and box[2] - box[0] >= 0.35 * em
             and box[3] - box[1] <= 1.2 * em
