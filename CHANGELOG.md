@@ -259,6 +259,10 @@
 - A line drawn many pixels thick, as one is at 1200 dpi, is traced rather than
   left out as filling areas: it reaches across the plot, thin beside its
   height, and does not end at one row as bars and areas do (#111).
+- Dates in the CSV keep their hours when the points span only days: they are
+  written with as many more figures as the largest date has before its span's,
+  as an axis with an offset is. A `--metadata` command that replays the axes
+  with `--axes-from` gives x as dates again (#69).
 
 ## 0.2.0 (2026-11-26)
 

@@ -121,6 +121,7 @@ class InputRecord:
     points2: list[Point] = field(default_factory=list)
     locations2: list[Point] = field(default_factory=list)
     markers: list[Point] = field(default_factory=list)
+    dates: bool = False
     plot_count: int = 1
     region: Region = field(default_factory=Region)
     plots: list[PlotRecord] = field(default_factory=list)
@@ -220,6 +221,18 @@ def y2_record(axes: Axes) -> dict[str, object]:
 def _coloured(record: dict[str, object], colour: Colour | None) -> dict[str, object]:
     """Return an axis's record with its colour, if it has one."""
     return record if colour is None else record | {"colour": list(colour)}
+
+
+def recorded_dates(path: Path) -> bool:
+    """Return whether a record's reference points gave x as dates.
+
+    A record that cannot be read gives False, and ``recorded_axes`` says why.
+    """
+    try:
+        inputs = json.loads(path.read_text())["inputs"]
+        return any(entry.get("dates", False) for entry in inputs)
+    except OSError, ValueError, KeyError, TypeError, AttributeError:
+        return False
 
 
 def recorded_axes(

@@ -43,8 +43,10 @@ from plottracer import (
     metadata,
 )
 from plottracer.cli import (
+    _FIGURES,
     _by_colour,
     _by_name,
+    _date_figures,
     _digitize,
     _distinct_columns,
     _names,
@@ -3340,7 +3342,7 @@ def _dated_plot(path: Path) -> tuple[list[str], np.ndarray, np.ndarray]:
     """Draw a curve against dates, and return -p and -l options for three of them."""
     figure = Figure(figsize=(6.4, 4), dpi=100)
     axes = figure.subplots()
-    days = np.arange(np.datetime64("2020-01-01"), np.datetime64("2020-07-02"))
+    days = np.arange(18262, 18445.0)  # 2020-01-01 to 07-01, in days from 1970
     values = 2 + np.sin(np.arange(len(days)) / 30)
     axes.plot(days, values, color="C0")
     axes.set_ylim(0, 4)
@@ -3350,7 +3352,7 @@ def _dated_plot(path: Path) -> tuple[list[str], np.ndarray, np.ndarray]:
         x = float(np.datetime64(date, "D").astype(np.int64))  # days from 1970
         place = axes.transData.transform((x, y))  # in pixels from the bottom left
         hints += ["-p", f"{date},{y}", "-l", "{:g},{:g}".format(*place)]
-    return hints, days.astype(np.int64).astype(np.float64), values
+    return hints, days, values
 
 
 def test_writes_x_as_dates_given_dated_reference_points(
@@ -3412,3 +3414,41 @@ def test_traces_a_line_drawn_many_pixels_thick(
     assert len(inside) > 750
     errors = np.abs(inside[:, 1] - np.sin(inside[:, 0]) - 1.5)
     assert np.percentile(errors, 99) < 0.02  # 1% of the range
+
+
+def test_keeps_the_hours_of_dates_a_few_days_apart(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Dates were rounded to tenths of a day, and replayed as numbers (#69)."""
+    figure = Figure(figsize=(6.4, 4), dpi=100)
+    axes = figure.subplots()
+    hours = 18262 + np.arange(169) / 24  # 2020-01-01 to -08, in days from 1970
+    axes.plot(hours, 2 + np.sin(np.arange(len(hours)) / 20), label="prices")
+    axes.set_ylim(0, 4)
+    axes.legend()
+    # Text in the plot, so --metadata replays the axes with --axes-from.
+    axes.text(18263, 3.5, "Weekly prices", fontsize=14)
+    path = tmp_path / "week.png"
+    figure.savefig(path)
+    hints = []
+    for date, y in (("2020-01-01", 1.0), ("2020-01-08", 1.0), ("2020-01-01", 3.0)):
+        x = float(np.datetime64(date, "D").astype(np.int64))  # days from 1970
+        place = axes.transData.transform((x, y))  # in pixels from the bottom left
+        hints += ["-p", f"{date},{y}", "-l", "{:g},{:g}".format(*place)]
+    sidecar = tmp_path / "week.json"
+
+    assert main([str(path), *hints, "--metadata", str(sidecar)]) == 0
+    out = capsys.readouterr().out
+    xs = [row["x"] for row in csv.DictReader(out.splitlines())]
+    assert len(set(xs)) == len(xs) > 400
+    replay = shlex.split(json.loads(sidecar.read_text())["reproduce"])
+    assert "--axes-from" in replay
+    assert main(replay[1:]) == 0
+    assert capsys.readouterr().out == out
+
+
+@pytest.mark.parametrize("days", [[], [18262.0], [18262.0, 18262.0]])
+def test_writes_dates_of_no_span_to_the_usual_figures(days: list[float]) -> None:
+    curve = np.column_stack([days, np.ones(len(days))])
+    assert _date_figures([curve]) == _FIGURES
+

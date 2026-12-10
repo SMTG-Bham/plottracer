@@ -253,7 +253,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("--log-y2 needs -p2")
     arguments.dates = any(
         isinstance(x, dates.Day) for x, _ in (*arguments.points, *arguments.points2)
-    )
+    ) or bool(arguments.axes_from and metadata.recorded_dates(arguments.axes_from))
     if error := _dates_error(arguments) or _filled_error(arguments):
         parser.error(error)
     sources = arguments.images
@@ -433,6 +433,7 @@ def _start_record(arguments: argparse.Namespace, source: str) -> metadata.InputR
         points2=arguments.points2,
         locations2=list(arguments.locations2),
         markers=arguments.markers,
+        dates=arguments.dates,
     )
 
 
@@ -2605,6 +2606,8 @@ def _write_csv(file: Path | TextIO, tables: Sequence[_Table], *, panels: bool) -
     writer.writerow([*fixed, *_distinct_columns(names, {*fixed, *after}), *after])
     for table in tables:
         across, *alongs = table.figures
+        if table.dates:
+            across = _date_figures(table.curves)
         labels = _distinct_series(table)
         for number, curve in enumerate(table.curves, start=1):
             right = bool(table.sides) and table.sides[number - 1]
@@ -2682,6 +2685,22 @@ def _distinct_series(table: _Table) -> list[str]:
 def _cell(value: float, figures: int = _FIGURES) -> str:
     """Return a value as written in the CSV, or nothing if it is NaN."""
     return "" if math.isnan(value) else f"{value:.{figures}g}"
+
+
+def _date_figures(curves: Sequence[npt.NDArray[np.float64]]) -> int:
+    """Return how many significant figures to write dates in days from 1970 with.
+
+    They are ``_FIGURES``, and as many more as the largest date has figures
+    before the span of the dates' first, up to ``_MOST_FIGURES``, as
+    ``_figures`` gives an axis with an offset, so that dates a few days
+    apart keep their hours.
+    """
+    days = np.concatenate([curve[:, 0] for curve in curves])
+    days = days[np.isfinite(days)]
+    if days.size == 0 or np.ptp(days) == 0:
+        return _FIGURES
+    ratio = np.max(np.abs(days)) / np.ptp(days)
+    return min(_MOST_FIGURES, _FIGURES + max(0, math.ceil(math.log10(ratio))))
 
 
 def _reference(text: str) -> Point:
