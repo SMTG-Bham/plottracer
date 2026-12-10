@@ -2,6 +2,7 @@
 
 import math
 import re
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
 EPOCH = datetime(1970, 1, 1, tzinfo=UTC)  # dates are counted in days from it
@@ -103,6 +104,24 @@ def label(text: str) -> Day | None:
     return Day((moment - EPOCH) / _DAY)
 
 
+def years(labels: Sequence[str]) -> bool:
+    """Return whether tick labels that look like ISO months are years, such as 2008-09.
+
+    A financial or academic year, from one year into the next, is written as
+    the first year and the last two digits of the next, as an ISO month is
+    written. If every label is so written, and each "month" is the next
+    year's last two digits, they are taken for years; a row of months would
+    not run so.
+    """
+    spans = [
+        _YEARS.fullmatch(" ".join(text.translate(_DASHES).split())) for text in labels
+    ]
+    return all(
+        span is not None and int(span[2]) == (int(span[1]) + 1) % 100 for span in spans
+    )
+
+
+_YEARS = re.compile(r"(\d{4})-(\d{2})")
 _WORD = re.compile(r"\S+")
 _ISO_RUN = re.compile(r"\d{4}-\d{2}(?:-\d{2})?")  # ISO dates, as run together
 

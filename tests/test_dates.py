@@ -90,3 +90,18 @@ def test_reads_dates_written_as_tick_labels(text: str, iso: str | None) -> None:
 )
 def test_parts_dates_run_together(text: str, parts: list[str]) -> None:
     assert [text[first:last] for first, last in dates.spans(text)] == parts
+
+
+@pytest.mark.parametrize(
+    ("labels", "spans"),
+    [
+        (["2008-09", "2009-10", "2010-11", "2011-12"], True),
+        (["2008\u201309", "2009\u201310", "2010\u201311"], True),
+        (["2011-12", "2012-01", "2012-02"], False),  # months, the first alike
+        (["2020-01", "2020-03", "2020-05"], False),
+        (["2008-09", "Mar 2009"], False),
+    ],
+)
+def test_tells_spans_of_years_from_months(labels: list[str], spans: bool) -> None:
+    """A financial year, such as 2008-09, is written as an ISO month is."""
+    assert dates.years(labels) is spans

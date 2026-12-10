@@ -294,6 +294,8 @@
 - When `-n` asks for more curves than are left once reference lines are taken
   out, they are looked for again with them, as a nearly level series looks
   like one, and a notice says so (#55).
+- Tick labels that span years, such as financial years written 2008-09, are
+  not read as dates, though they are written as ISO months are (#69).
 
 ## 0.2.0 (2026-11-26)
 

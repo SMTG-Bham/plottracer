@@ -3653,6 +3653,22 @@ def test_reads_an_x_axis_labelled_with_dates(
     assert capsys.readouterr().out == captured.out
 
 
+@pytest.mark.parametrize("suffix", ["pdf", "svg"])
+def test_does_not_read_spans_of_years_as_dates(
+    suffix: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Financial years, such as 2008-09, are not months, though written alike."""
+    figure = Figure(figsize=(6.4, 4), dpi=100)
+    axes = figure.subplots()
+    axes.plot([0, 1, 2, 3], [3, 5, 4, 6])
+    axes.set_xticks([0, 1, 2, 3], ["2008-09", "2009-10", "2010-11", "2011-12"])
+    path = tmp_path / f"years.{suffix}"
+    figure.savefig(path)
+
+    main([str(path)])
+    assert "2008-09-01" not in capsys.readouterr().err
+
+
 def test_takes_markers_on_a_line_as_that_line(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

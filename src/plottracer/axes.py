@@ -364,14 +364,19 @@ def _dated(texts: Sequence[_Text]) -> tuple[list[_Text], set[float]]:
     """Return texts with dates as days from 1970, if ``MIN_TICKS`` or more are dates.
 
     A date is a text that ``dates.label`` reads as one, such as 2020-03 or
-    Mar 2020. With fewer, the texts are returned as they are.
+    Mar 2020. With fewer, the texts are returned as they are, as they are
+    if every date is a span of years, such as 2008-09, as ``dates.years``
+    finds.
 
     Returns:
         The texts, and the days of those that are dates.
     """
     texts = [part for text in texts for part in _date_parts(text)]
     days = [dates.label(text.text) for text in texts]
-    if sum(day is not None for day in days) < MIN_TICKS:
+    named = [
+        text.text for text, day in zip(texts, days, strict=True) if day is not None
+    ]
+    if len(named) < MIN_TICKS or dates.years(named):
         return list(texts), set()
     return [
         text if day is None else replace(text, text=f"{day:.10g}", date=True)
