@@ -134,6 +134,28 @@ plottracer: locations: -l 80.5,43.5 -l 576.5,43.5 -l 80.5,147.5
 On Linux without a display, such as over SSH or in a batch job, there is no
 window to click on, so plottracer stops and asks for `-l` (or `-l2`) instead.
 
+#### Dates
+
+For an x-axis of dates, give the x of each `-p` (and `-p2`) point as an
+ISO 8601 date, such as `2020-01-31`, or a date and time, such as
+`2020-01-31T12:00`. A time without a zone is taken as in UTC. The CSV then
+gives x, and the `x_low` and `x_high` of error bars, as dates: a date where a value
+falls on a whole day once rounded as other values are, and otherwise a date
+and time to the minute. Give every point's x as a date, or none of them, and
+dates cannot be used with `--log x`. The axis labels are not read as dates
+yet, so give the points with `-p`.
+
+```bash
+plottracer prices.png -p 2020-01-01,0 -p 2020-07-01,0 -p 2020-01-01,100 \
+    -l 80,44 -l 576,44 -l 80,147
+```
+
+```text
+x,y
+2020-01-01,41.2
+2020-01-02T04:48,41.9
+```
+
 ### 3. Digitize
 
 ```bash
@@ -2225,6 +2247,7 @@ repository settings need for that.
 │   ├── axes.py              # reading the axes from their tick labels
 │   ├── panels.py            # finding the panels of a figure and their insets, and reading each
 │   ├── calibration.py       # pixel-to-data mapping
+│   ├── dates.py             # dates given as the x of reference points
 │   ├── digitize.py          # image loading, grid removal, curve colours and tracing
 │   ├── halftone.py          # recovering grey levels from the dot screen of a scan
 │   ├── masks.py             # painting out rectangles, as --mask does

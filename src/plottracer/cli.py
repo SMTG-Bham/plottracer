@@ -19,7 +19,15 @@ import cv2
 import numpy as np
 import numpy.typing as npt
 
-from . import __version__, annotations, class_view, interactive, legends, metadata
+from . import (
+    __version__,
+    annotations,
+    class_view,
+    dates,
+    interactive,
+    legends,
+    metadata,
+)
 from .axes import SMALL_IMAGE, Axes, _Text
 from .calibration import MIN_POINTS, Calibration, Point, _fit_axis
 from .classification import classify, legend_objects, reference_objects
@@ -178,6 +186,7 @@ class _Table:
     names: tuple[str | None, ...] = ()
     figures: tuple[int, ...] = (_FIGURES, _FIGURES)
     sides: tuple[bool, ...] = ()
+    dates: bool = False
 
 
 @dataclass
@@ -242,7 +251,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("give at least 2 reference points with -p2")
     if arguments.log_y2 and not arguments.points2:
         parser.error("--log-y2 needs -p2")
-    if error := _filled_error(arguments):
+    arguments.dates = any(
+        isinstance(x, dates.Day) for x, _ in (*arguments.points, *arguments.points2)
+    )
+    if error := _dates_error(arguments) or _filled_error(arguments):
         parser.error(error)
     sources = arguments.images
     if len(sources) == 1 and (
@@ -289,6 +301,18 @@ def _protected_paths(
     if arguments.metadata:
         inputs.add(arguments.metadata.resolve())
     return inputs
+
+
+def _dates_error(arguments: argparse.Namespace) -> str | None:
+    """Return why reference points given as dates cannot be so, if they can't."""
+    dated = [
+        isinstance(x, dates.Day) for x, _ in (*arguments.points, *arguments.points2)
+    ]
+    if any(dated) and not all(dated):
+        return "give the x of every -p and -p2 point as a date, or of none"
+    if any(dated) and "x" in arguments.log:
+        return "--log x cannot be used with dates"
+    return None
 
 
 def _filled_error(arguments: argparse.Namespace) -> str | None:
@@ -349,7 +373,7 @@ def _run(options: argparse.Namespace, inputs: set[Path]) -> int:
                 arguments.record.sha256 = metadata.digest(arguments.image)
             if batch:
                 _prepare_batch_input(arguments, options, previews, inputs)
-            tables.extend(_digitize(arguments))
+            tables.extend(replace(t, dates=options.dates) for t in _digitize(arguments))
             selections.update(arguments.selections)
             if arguments.record:
                 _finish_record(arguments.record, arguments)
@@ -498,7 +522,7 @@ def _build_parser() -> argparse.ArgumentParser:
         dest="points",
         action="append",
         default=[],
-        type=_point,
+        type=_reference,
         metavar="X,Y",
         help="data coordinates of a reference point, such as the origin or a "
         f"labelled tick; repeat for at least {MIN_POINTS} points (default: read "
@@ -530,7 +554,7 @@ def _build_parser() -> argparse.ArgumentParser:
         dest="points2",
         action="append",
         default=[],
-        type=_point,
+        type=_reference,
         metavar="X,Y",
         help="data coordinates of a reference point on the scale of a second "
         "y-axis, on the right, such as one of its labelled ticks, with -p for the "
@@ -2586,6 +2610,8 @@ def _write_csv(file: Path | TextIO, tables: Sequence[_Table], *, panels: bool) -
             right = bool(table.sides) and table.sides[number - 1]
             along = alongs[right]
             figures = (across, along, along, along, across, across)  # as in BOUNDS
+            cell = (dates.cell, _cell, _cell, _cell, dates.cell, dates.cell)
+            cells_of = cell if table.dates else (_cell,) * len(cell)
             start = [
                 *[table.source] * sources,
                 *[table.panel or ""] * panels,
@@ -2594,7 +2620,8 @@ def _write_csv(file: Path | TextIO, tables: Sequence[_Table], *, panels: bool) -
             padding = [""] * max(0, width - curve.shape[1])
             shown = figures[: min(width, curve.shape[1])]
             for row in curve[:, :width]:
-                cells = [*map(_cell, row, shown, strict=True), *padding]
+                written = zip(cells_of[: len(shown)], row, shown, strict=True)
+                cells = [*(write(v, n) for write, v, n in written), *padding]
                 if wide:  # the other y column is empty
                     cells.insert(len(_XY) - right, "")
                 if table.ranges is not None:
@@ -2655,6 +2682,30 @@ def _distinct_series(table: _Table) -> list[str]:
 def _cell(value: float, figures: int = _FIGURES) -> str:
     """Return a value as written in the CSV, or nothing if it is NaN."""
     return "" if math.isnan(value) else f"{value:.{figures}g}"
+
+
+def _reference(text: str) -> Point:
+    """Parse a reference point written as ``x,y``, x a number or an ISO date.
+
+    A date, such as 2020-01-31 or 2020-01-31T12:00, is taken in days from
+    1970, as ``dates.parse`` takes it.
+    """
+    x, comma, y = text.rpartition(",")
+    try:
+        float(x)
+    except ValueError:
+        if not comma:
+            return _point(text)
+        try:
+            day = dates.parse(x)
+        except ValueError:
+            msg = (
+                "expected a point written as x,y, x a number or an ISO date such as "
+                f"2020-01-31, got {text!r}"
+            )
+            raise argparse.ArgumentTypeError(msg) from None
+        return day, _point(f"0,{y}")[1]
+    return _point(text)
 
 
 def _save_preview(

@@ -17,6 +17,7 @@ import numpy as np
 from . import __version__, legends
 from .axes import Axes
 from .calibration import Calibration, Point, Tick
+from .dates import Day
 from .digitize import Colour, Image
 
 
@@ -370,7 +371,8 @@ def reproduce(
             ("-l2", record.locations2),
         ):
             for x, y in pairs:
-                args.extend((flag, f"{float(x)!r},{float(y)!r}"))
+                across = x.iso() if isinstance(x, Day) else repr(float(x))
+                args.extend((flag, f"{across},{float(y)!r}"))
     else:
         args.extend(("--axes-from", str(sidecar)))
         # The recorded axes say which are logarithmic, and --log needs -p.

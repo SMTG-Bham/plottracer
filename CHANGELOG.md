@@ -246,6 +246,9 @@
 - A colour that draws a few markers spread across the plot, too few pixels to
   span it as a line does, is found, as on a scatter plot of four points beside
   a legend whose keys are painted out.
+- `-p` and `-p2` take an ISO 8601 date, such as `2020-01-31`, as a reference
+  point's x, and the CSV then gives x as dates (#69). The axis labels are not
+  yet read as dates.
 
 ## 0.2.0 (2026-11-26)
 

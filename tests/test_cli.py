@@ -37,6 +37,7 @@ from plottracer import (
     Series,
     __version__,
     cli,
+    dates,
     interactive,
     load_image,
     metadata,
@@ -3328,3 +3329,62 @@ def test_reads_few_markers_beside_a_legend_outside_the_plot(
     for name, values in (("exports", exports), ("imports", imports)):
         own = [row for row in rows if row["series"] == name]
         np.testing.assert_allclose([float(r["y"]) for r in own], values, atol=0.05)
+
+
+def _dated_plot(path: Path) -> tuple[list[str], np.ndarray, np.ndarray]:
+    """Draw a curve against dates, and return -p and -l options for three of them."""
+    figure = Figure(figsize=(6.4, 4), dpi=100)
+    axes = figure.subplots()
+    days = np.arange(np.datetime64("2020-01-01"), np.datetime64("2020-07-02"))
+    values = 2 + np.sin(np.arange(len(days)) / 30)
+    axes.plot(days, values, color="C0")
+    axes.set_ylim(0, 4)
+    figure.savefig(path)
+    hints = []
+    for date, y in (("2020-01-01", 1.0), ("2020-07-01", 1.0), ("2020-01-01", 3.0)):
+        x = float(np.datetime64(date, "D").astype(np.int64))  # days from 1970
+        place = axes.transData.transform((x, y))  # in pixels from the bottom left
+        hints += ["-p", f"{date},{y}", "-l", "{:g},{:g}".format(*place)]
+    return hints, days.astype(np.int64).astype(np.float64), values
+
+
+def test_writes_x_as_dates_given_dated_reference_points(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """-p takes an ISO date as x, and the CSV gives x as dates then (#69)."""
+    path = tmp_path / "dated.png"
+    hints, days, values = _dated_plot(path)
+    sidecar = tmp_path / "dated.json"
+
+    assert main([str(path), *hints, "--metadata", str(sidecar)]) == 0
+    out = capsys.readouterr().out
+    rows = list(csv.DictReader(out.splitlines()))
+    assert rows[0]["x"].startswith("2020-01-0")
+    found = np.array([dates.parse(row["x"]) for row in rows])
+    assert days[0] - 1 < found.min() < days[0] + 2
+    assert days[-1] - 2 < found.max() < days[-1] + 1
+    np.testing.assert_allclose(
+        [float(row["y"]) for row in rows], np.interp(found, days, values), atol=0.03
+    )
+    replay = shlex.split(json.loads(sidecar.read_text())["reproduce"])
+    assert "2020-07-01,1.0" in replay
+    assert main(replay[1:]) == 0
+    assert capsys.readouterr().out == out
+
+
+@pytest.mark.parametrize(
+    ("extra", "message"),
+    [
+        (["-p", "18300,2"], "as a date, or of none"),
+        (["--log", "x"], "--log x cannot be used with dates"),
+        (["-p", "2020-13-01,2"], "x a number or an ISO date"),
+    ],
+)
+def test_refuses_dates_given_so_they_cannot_be_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], extra: list[str], message: str
+) -> None:
+    path = tmp_path / "dated.png"
+    hints, _, _ = _dated_plot(path)
+    with pytest.raises(SystemExit):
+        main([str(path), *hints, *extra])
+    assert message in capsys.readouterr().err
