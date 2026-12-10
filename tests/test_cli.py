@@ -3260,3 +3260,27 @@ def test_reads_an_x_axis_with_units_below_a_row_of_plain_numbers(
     count = "3" if above == "legend" else "1"
     assert main([str(path), "-n", count, "-o", str(tmp_path / "out.csv")]) == 0
     assert 'x-axis "x (Hz)" with ticks at 1000, 2000' in capsys.readouterr().err
+
+
+def test_scatter_series_of_one_shape_keep_their_own_markers(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Each colour's markers alone took in the other's too, as on PlotQA's dots."""
+    figure = Figure(figsize=(6.4, 4), dpi=100)
+    axes = figure.subplots()
+    years = np.arange(1993, 1998)
+    high, low = np.array([2.9, 2.9, 3.4, 4.3, 3.9]), np.array([0.9, 1.0, 0.8, 1.0, 0.8])
+    axes.plot(years, high, "o", color="#40e0d0", label="high")
+    axes.plot(years, low, "o", color="#00ff7f", label="low")
+    axes.set_xticks(years)
+    axes.set_ylim(0, 5)
+    axes.legend(loc="center right")
+    path = tmp_path / "dots.png"
+    figure.savefig(path)
+
+    assert main([str(path), "-n", "2"]) == 0
+    rows = list(csv.DictReader(capsys.readouterr().out.splitlines()))
+    for name, values in (("high", high), ("low", low)):
+        own = [row for row in rows if row["series"] == name]
+        np.testing.assert_allclose([float(r["x"]) for r in own], years, atol=0.05)
+        np.testing.assert_allclose([float(r["y"]) for r in own], values, atol=0.05)

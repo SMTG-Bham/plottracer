@@ -1124,7 +1124,9 @@ def _markers_alone(
     of them from the left with no other ink within its size of it, of any
     colour, is taken for a key's marker, as ``-m`` takes one, and the
     markers are found as ``find_marker_series`` finds them, that one too,
-    unless its ink is too faint for that. They must cover ``_COVERED`` of
+    unless its ink is too faint for that, keeping those on the colour's own
+    pixels, as the key's shape fits markers of other colours too, such as
+    those of another series of dots. They must cover ``_COVERED`` of
     the colour's pixels, with a pixel around them, or the colour draws
     something else as well, such as a line or markers of another shape.
 
@@ -1178,9 +1180,16 @@ def _markers_alone(
             )
         except ValueError:  # its ink is too faint to take, with -m too
             return None
+        # The key's shape fits markers of other colours too: keep its own.
+        near = cv2.dilate(in_curve.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+        markers = [m for m in markers if near[round(m.row), round(m.column)]]
+        left, top = area.corner
+        rows = area.image.shape[0] - top - 0.5 - series.points[:, 1]
+        columns = series.points[:, 0] - left - 0.5
+        own = near[np.round(rows).astype(np.intp), np.round(columns).astype(np.intp)]
         uncovered = in_curve & ~_footprints(in_curve.shape, markers)
         if np.count_nonzero(uncovered) <= (1 - _COVERED) * pixels:
-            return Series(colour, "markers", size, series.points), pixels
+            return Series(colour, "markers", size, series.points[own]), pixels
     message = f"#{bytes(colour).hex()} looks like markers; give -m X,Y at one of them"
     warnings.warn(message, stacklevel=2)
     return None

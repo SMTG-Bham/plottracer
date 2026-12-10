@@ -234,6 +234,9 @@
   which they draw as shapes rather than text: before negative tick labels, in
   powers such as 10⁻⁵, which read as 10⁵ before, and between the words of a
   title such as time − offset. Negative tick labels were refused.
+- Series of markers alone in one shape, such as dots in two colours, keep only
+  their own markers. Each took in the other's, as the markers were found by
+  shape, which lowered the PlotQA benchmark's dot charts.
 
 ## 0.2.0 (2026-11-26)
 
