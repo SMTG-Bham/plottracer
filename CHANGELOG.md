@@ -230,6 +230,10 @@
 - A legend label without letters aligned with another such label that is a
   legend's, such as the second of two years below an entry in words, is read
   as an entry too, where it was missed.
+- PDF files from matplotlib 3.10 or older are read with their minus signs,
+  which they draw as shapes rather than text: before negative tick labels, in
+  powers such as 10⁻⁵, which read as 10⁵ before, and between the words of a
+  title such as time − offset. Negative tick labels were refused.
 
 ## 0.2.0 (2026-11-26)
 

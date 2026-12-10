@@ -707,9 +707,11 @@ work as before.
   cannot be read, so neither can a linear axis labelled at uneven values,
   such as 0, 273 and 373; give `-p` instead. Two or more dropped labels that
   would be in line with the rest if their signs were turned show that minus
-  signs were lost, as in PDF files from matplotlib 3.10 or older, or that
-  tick marks were read as them, so the axis is refused rather than read
-  reversed or negated.
+  signs were lost, or that tick marks were read as them, so the axis is
+  refused rather than read reversed or negated. PDF files from matplotlib
+  3.10 or older draw minus signs as shapes rather than text; those shapes
+  are read as minus signs, before numbers, in powers such as 10⁻⁵, and
+  between the words of a title.
   Logarithmic axes are read too; see [Logarithmic axes](#logarithmic-axes).
   So are reversed axes, whose values fall from left to right or from bottom
   to top, as depth often does.

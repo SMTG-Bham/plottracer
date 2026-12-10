@@ -82,6 +82,10 @@ _FLAT = 1e-3  # a line whose ends are this many points apart across it is straig
 _AXIS_SEGMENTS = 3  # a path of this many horizontal and vertical lines is axes
 _TURNED = 1  # characters turned this many degrees apart or more are on separate lines
 _ACROSS = 45  # legend labels are written within this many degrees of across
+_MINUS_FLAT = 0.25  # a minus sign drawn as a shape is at most this tall for its width
+_MINUS_GAP = 0.6  # ems at most between a minus sign drawn as a shape and its number
+# A power whose raised minus sign is drawn as a shape, leaving a gap, as 10 ⁵
+_POWER_GAP = re.compile(r"(\d+) ([\u2070\u00b9\u00b2\u00b3\u2074-\u2079]+)")
 _GAP = 0.6  # characters this many font sizes apart or more are in separate texts
 _SPACE = 0.2  # characters this many font sizes apart or more have a space between
 _BASELINE = 0.6  # characters this many font sizes above or below a line are not on it
@@ -363,8 +367,91 @@ def _load_pdf(
             paths += _path(drawn.raw, matrix, clip, anchor)
         elif drawn.type == pdfium.raw.FPDF_PAGEOBJ_IMAGE:
             pictures += _picture(drawn, matrix, clip)
+    texts = _signed(texts, paths)
     return Drawing(
         path, page, area, tuple(texts), tuple(paths), tuple(pictures), pdf_bytes=content
+    )
+
+
+def _signed(texts: Sequence[_Text], paths: Sequence[_Path]) -> list[_Text]:
+    """Return texts with the minus signs that are drawn as shapes in or before them.
+
+    matplotlib 3.10 and older draw a minus sign as a form, a shape called by
+    name, rather than as text, so the text read has no sign. Such a minus is
+    a filled shape in a form, no taller than ``_MINUS_FLAT`` times its width,
+    nor wider than an em, as ``_minus_bars`` finds them. One between two
+    texts on a line, within ``_MINUS_GAP`` ems of each, as in a title such
+    as time - offset, joins them. One that ends within ``_MINUS_GAP`` ems of
+    the start of a text that starts with a digit, level with its middle,
+    gives it a minus sign. One in the gap before the raised digits of a
+    power, such as 10 ⁵, above its middle, is a raised minus, as in 10⁻⁵.
+    """
+    signed = list(texts)
+    bars = []
+    for bar in _minus_bars(paths):
+        first = next((t for t in signed if _by_bar(t, bar, before=True)), None)
+        then = next((t for t in signed if _by_bar(t, bar, before=False)), None)
+        if first is None or then is None:
+            bars.append(bar)
+            continue
+        joined = replace(
+            first,
+            text=f"{first.text} \u2212 {then.text}",
+            right=then.right,
+            bottom=min(first.bottom, then.bottom),
+            top=max(first.top, then.top),
+        )
+        signed[signed.index(first)] = joined
+        signed.remove(then)
+    for index, text in enumerate(signed):
+        em = text.size or text.top - text.bottom
+        raised = _POWER_GAP.fullmatch(text.text)
+        for left, right, middle in bars:
+            if (
+                text.text[:1].isdigit()
+                and right - left <= em
+                and 0 <= text.left - right <= _MINUS_GAP * em
+                and text.bottom < middle < text.top
+            ):
+                signed[index] = replace(text, text="\u2212" + text.text, left=left)
+                break
+            if (
+                raised
+                and text.left < left < right < text.right
+                and (text.bottom + text.top) / 2 < middle < text.top
+            ):
+                signed[index] = replace(text, text=f"{raised[1]}\u207b{raised[2]}")
+                break
+    return signed
+
+
+def _minus_bars(paths: Sequence[_Path]) -> list[tuple[float, float, float]]:
+    """Return the left, right and middle height of minus signs drawn as forms."""
+    bars = []
+    for drawn in paths:
+        if drawn.anchor is None or drawn.fill is None or drawn.stroke is not None:
+            continue
+        points = np.vstack(drawn.subpaths)
+        (left, bottom), (right, top) = points.min(axis=0), points.max(axis=0)
+        if top - bottom <= _MINUS_FLAT * (right - left):
+            bars.append((float(left), float(right), float((bottom + top) / 2)))
+    return bars
+
+
+def _by_bar(text: _Text, bar: tuple[float, float, float], *, before: bool) -> bool:
+    """Return whether a text across ends just before a minus bar, or starts just after.
+
+    That is within ``_MINUS_GAP`` ems of it, level with the text's middle,
+    and the bar no wider than an em.
+    """
+    left, right, middle = bar
+    em = text.size or text.top - text.bottom
+    gap = left - text.right if before else text.left - right
+    return (
+        text.slant == 0
+        and right - left <= em
+        and 0 <= gap <= _MINUS_GAP * em
+        and text.bottom < middle < text.top
     )
 
 

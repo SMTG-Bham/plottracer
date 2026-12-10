@@ -1631,13 +1631,11 @@ def test_reads_turned_pages_as_shown(
 def test_reads_each_panel_of_a_drawing(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], suffix: str, layout: str
 ) -> None:
-    # Tick labels stay positive: matplotlib before 3.11 writes minus signs in a
-    # PDF that PDFium reads no text for.
+    # Negative tick labels, whose minus signs matplotlib 3.10 draws as shapes
+    # in a PDF, not as text (#103).
     x = np.linspace(0, 10, 100)
-    first: Curve = lambda x: np.sin(x) + 1.5  # noqa: E731
-    second: Curve = (
-        (lambda x: 50 * np.cos(x) + 100) if layout == "stacked" else np.square
-    )
+    first: Curve = np.sin
+    second: Curve = (lambda x: 50 * np.cos(x)) if layout == "stacked" else np.square
     if layout == "stacked":
         figure = Figure(figsize=(5, 6))
         upper, lower = figure.subplots(2, 1, sharex=True)
@@ -2687,9 +2685,8 @@ def test_names_in_the_csv_are_distinct(
     figure = Figure(figsize=(6.4, 4.8))
     axes = figure.subplots()
     x = np.linspace(0, 10, 200)
-    # Above 0, as matplotlib 3.10's PDFs lose minus signs, which is refused.
     for label, function in zip(labels, (np.sin, np.cos), strict=False):
-        axes.plot(x, function(x) + 2, label=label)
+        axes.plot(x, function(x), label=label)
     if labels[0]:
         axes.legend()
     axes.set_xlabel(titles[0])
@@ -3254,8 +3251,7 @@ def test_reads_an_x_axis_with_units_below_a_row_of_plain_numbers(
         def units(values: npt.ArrayLike) -> npt.ArrayLike:
             return np.multiply(values, 1000)
 
-        # Above 0, as matplotlib 3.10's PDFs lose the minus signs (#103).
-        axes.plot(x, np.sin(x / 1000) + 2)
+        axes.plot(x, np.sin(x / 1000))
         axes.secondary_xaxis("top", functions=(kilo, units))
     axes.xaxis.set_major_formatter(ticker.EngFormatter(unit="Hz"))
     path = tmp_path / f"hz.{suffix}"

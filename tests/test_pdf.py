@@ -28,7 +28,7 @@ from plottracer import pdf as pdf_module
 from plottracer.axes import Axes, _NoTicksError, _Text
 from plottracer.calibration import Calibration
 from plottracer.cli import main
-from plottracer.pdf import _Char, _joined, _runs
+from plottracer.pdf import _Char, _joined, _Path, _runs, _signed
 from plottracer.pdf_figures import _label
 
 type Curve = Callable[[npt.NDArray[np.float64]], npt.NDArray[np.float64]]
@@ -1188,3 +1188,63 @@ def test_reads_titles_and_labels_with_ligatures(tmp_path: Path) -> None:
 
     assert (read.x_title, read.y_title) == ("Coefficient", "Office affinity")
     assert "fitted flux" in [text.text for text in drawing.texts]
+
+
+def _bar(
+    span: tuple[float, float],
+    middle: float,
+    *,
+    anchor: tuple[float, float] | None = (0, 0),
+    stroked: bool = False,
+    height: float = 0.8,
+) -> _Path:
+    """Return a filled bar, as matplotlib 3.10 draws a minus sign in a form."""
+    left, right = span
+    low, high = middle - height / 2, middle + height / 2
+    points = np.array([[left, low], [right, low], [right, high], [left, high]])
+    black = (0, 0, 0)
+    stroke = black if stroked else None
+    box = (0, 0, 500, 500)
+    return _Path((points,), (True,), np.empty((0, 4)), stroke, black, box, anchor)
+
+
+def test_restores_minus_signs_drawn_as_shapes() -> None:
+    """Matplotlib 3.10 draws them as forms, so the text read had none (#103)."""
+    label = _Text("0.75", 28.3, 63, 45, 71, size=10)
+    power = _Text("10 \u2075", 26.6, 37.7, 49.7, 46.8, size=10)
+    words = (
+        _Text("time", 203.3, 3.3, 225.8, 11, size=10),
+        _Text("offset", 240.6, 3.3, 269, 11, size=10),
+    )
+    texts = [label, power, *words]
+    paths = [_bar((21, 27.3), 67), _bar((40.2, 44.5), 43.9), _bar((230.1, 236.3), 6.5)]
+
+    signed = _signed(texts, paths)
+
+    assert [text.text for text in signed] == [
+        "\u22120.75",
+        "10\u207b\u2075",
+        "time \u2212 offset",
+    ]
+    assert signed[0].left == 21
+    assert (signed[2].left, signed[2].right) == (203.3, 269)
+
+
+def test_keeps_texts_without_minus_signs_drawn_as_shapes() -> None:
+    """Shapes on the page, outlines, tall shapes and bars before words give none."""
+    texts = [
+        _Text("1.5", 28.3, 63, 45, 71, size=10),
+        _Text("2.5", 28.3, 163, 45, 171, size=10),
+        _Text("3.5", 28.3, 263, 45, 271, size=10),
+        _Text("x", 128.3, 63, 135, 71, size=10),
+        _Text("10 \u2075", 26.6, 337.7, 49.7, 346.8),
+    ]
+    paths = [
+        _bar((21, 27.3), 67, anchor=None),
+        _bar((21, 27.3), 167, stroked=True),
+        _bar((21, 27.3), 267, height=4),
+        _bar((121, 127.3), 67),
+        _bar((40.2, 44.5), 339),  # below the middle of the power
+    ]
+
+    assert _signed(texts, paths) == texts
