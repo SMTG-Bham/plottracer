@@ -42,7 +42,6 @@ from .digitize import (
     _greyscale,
     _left_out,
     _stroke_ranges,
-    axes_corner,
     find_error_bars,
     find_marker_error_bars,
     find_marker_series,
@@ -1146,7 +1145,6 @@ def _plots(arguments: argparse.Namespace) -> tuple[Image, Levelling, list[_Plot]
         y_log="y" in arguments.log,
         symlog=arguments.thresholds,
     )
-    calibration = replace(calibration, origin=axes_corner(image, calibration.origin))
     arguments.places2 = _as_points(levelling.points(arguments.locations2))
     right = _right_calibration(calibration, arguments)
     plot = _Plot(
