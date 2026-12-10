@@ -3688,6 +3688,37 @@ def test_sizes_a_black_key_by_its_markers_not_a_title(
         np.testing.assert_allclose([float(r["y"]) for r in own], values, atol=0.05)
 
 
+def test_finds_markers_at_a_first_category_given_as_a_reference_point(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The plot area runs to the axes, not the leftmost point given (#112).
+
+    The first category's tick lies inside the axes, as in PlotQA, and an
+    area from it would cut its markers in half.
+    """
+    figure = Figure(figsize=(6.4, 4), dpi=100)
+    axes = figure.subplots()
+    x = np.arange(3)
+    low, high = np.array([10.6, 8.3, 6.3]), np.array([22.5, 22.8, 20.4])
+    for values, colour, name in ((high, "#d2b48c", "high"), (low, "#556b2f", "low")):
+        axes.plot(x, values, "o", color=colour, ms=10, label=name)
+    axes.set(xlim=(-0.2, 2.2), ylim=(0, 25), xticks=x)
+    legend = axes.legend(loc="center right", markerscale=0.6)
+    path = tmp_path / "first.png"
+    figure.savefig(path)
+    hints = _key_hints(legend)
+    for point in ((0, 0), (2, 0), (0, 20)):  # ticks, the first on the x-axis
+        place = axes.transData.transform(point)
+        hints += ["-p", "{},{}".format(*point), "-l", "{:g},{:g}".format(*place)]
+
+    assert main([str(path), *hints]) == 0
+    rows = list(csv.DictReader(capsys.readouterr().out.splitlines()))
+    for name, values in (("high", high), ("low", low)):
+        own = [row for row in rows if row["series"] == name]
+        np.testing.assert_allclose([float(r["x"]) for r in own], x, atol=0.05)
+        np.testing.assert_allclose([float(r["y"]) for r in own], values, atol=0.1)
+
+
 @pytest.mark.parametrize(
     ("form", "months", "suffix"),
     [

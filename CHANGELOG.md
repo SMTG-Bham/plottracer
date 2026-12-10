@@ -369,6 +369,9 @@
 - The benchmark is measured again at 5ffead9: PlotQA dot-line charts score
   0.682 automatically, from 0.499, and 0.813 with marker hints, from 0.758,
   and all 202 charts 0.652, from 0.557.
+- With -p and -l, the plot area runs to the axes, where the line through the
+  leftmost and lowest point given ends, not from that point, which, at a first
+  category's tick, cut its markers in half (#112).
 
 ## 0.2.0 (2026-11-26)
 

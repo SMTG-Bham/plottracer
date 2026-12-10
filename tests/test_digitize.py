@@ -43,6 +43,7 @@ from plottracer.digitize import (
     _KeyColour,
     _sized,
     _spread_markers,
+    axes_corner,
 )
 
 type Function = Callable[[npt.NDArray[np.float64]], npt.NDArray[np.float64]]
@@ -1720,3 +1721,33 @@ def test_gathers_keys_of_one_colour_within_their_spread(
 
     assert len(palette) == colours
     assert indices == [0, colours - 1]
+
+
+@pytest.mark.parametrize(
+    ("given", "corner"),
+    [
+        ((60.5, 40.5), (20.5, 16.5)),  # the first category, on a grid line each way
+        ((60.5, 20.5), (16.5, 16.5)),  # on the x-axis, tick marks past both lines
+        ((20.5, 20.5), (16.5, 16.5)),  # the corner, tick marks past both lines
+        ((100.5, 70.5), (100.5, 70.5)),  # in blank space, as it is
+    ],
+)
+def test_finds_the_axes_corner_from_a_point_of_reference(
+    given: Point, corner: Point
+) -> None:
+    """The lines through a reference point run to the axes (#112).
+
+    A tick for a first category lies inside the axes, and its markers half
+    left of it, which an area from the point would cut in half.
+    """
+    height = 120
+    image = np.full((height, 160, 3), 255, dtype=np.uint8)
+    image[: height - 20, 20] = 0  # the y-axis
+    image[height - 21, 20:] = 0  # the x-axis
+    image[height - 41, 21:] = 100  # a grid line, dark enough to be ink
+    image[: height - 21, 60] = 100
+    image[height - 21, 16:20] = 0  # tick marks outside the axes
+    image[height - 20 : height - 16, 60] = 0
+    image[height - 20 : height - 16, 20] = 0
+
+    assert axes_corner(image, given) == pytest.approx(corner)

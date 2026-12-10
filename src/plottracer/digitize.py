@@ -1683,6 +1683,41 @@ def _framed_area(image: Image, origin: Point) -> tuple[_Box, list[_Box]]:
     return _Box(top, bottom, left, left + right), frames
 
 
+def axes_corner(image: Image, origin: Point) -> Point:
+    """Return where the axes cross, from a point of reference inside them.
+
+    Points of reference are often a plot's ticks, such as its first category,
+    whose markers lie half left of it. The x-axis line, or a grid line dark
+    enough to be ink, as ``ink_mask`` finds it, through the point runs left
+    to the y-axis, and a line through it runs down to the x-axis, so the
+    axes lie where the ink through the point, unbroken, ends, unless it
+    ends within ``AXIS_MARGIN`` pixels. The plot area is then as it is when
+    the axes are given, as ``_framed_area`` finds it, though tick marks
+    outside the axes lead the ink a few pixels past them.
+    """
+    ink = ink_mask(image) > 0
+    height, width = ink.shape
+    column = min(max(int(origin[0]), 0), width - 1)
+    row = min(max(int(height - origin[1]), 0), height - 1)
+
+    def end(lines: npt.NDArray[np.bool_]) -> int:
+        """Return how far the ink runs unbroken from the start of the lines."""
+        runs = [
+            len(line) if line.all() else int(np.argmin(line))
+            for line in lines
+            if line[0]
+        ]
+        return max(runs, default=0)
+
+    rows = slice(max(row - 1, 0), row + 2)
+    columns = slice(max(column - 1, 0), column + 2)
+    left = end(ink[rows, column::-1]) - 1
+    down = end(ink[row:, columns].T) - 1
+    x = origin[0] - left if left > AXIS_MARGIN else origin[0]
+    y = origin[1] - down if down > AXIS_MARGIN else origin[1]
+    return x, y
+
+
 def _axis_line(ink: npt.NDArray[np.bool_], bottom: int) -> int:
     """Return the row below a plot area, past any axis line along its bottom.
 
