@@ -35,6 +35,7 @@ from plottracer import (
 )
 from plottracer.digitize import (
     _classify,
+    _cut_markers,
     _depth,
     _draws_grid,
     _greyscale,
@@ -1741,3 +1742,32 @@ def test_gathers_keys_of_one_colour_within_their_spread(
 
     assert len(palette) == colours
     assert indices == [0, colours - 1]
+
+
+@pytest.mark.parametrize(
+    ("centre", "found"),
+    [
+        # A marker 13 pixels across, centred on the axis or outside it (#112),
+        # by the left edge, or the bottom one.
+        ((0, 20), True),
+        ((-3, 20), True),
+        ((20, 42), True),
+        ((-5, 20), True),  # two pixels of it show
+        ((20, 60), False),  # none of it shows
+    ],
+)
+def test_finds_markers_that_the_plot_area_edge_cuts(
+    centre: tuple[int, int], *, found: bool
+) -> None:
+    rows, columns = np.mgrid[:40, :40]
+    disc = (columns - centre[0]) ** 2 + (rows - centre[1]) ** 2 <= 6.5**2
+    line = np.zeros_like(disc)
+    line[5:7, :8] = True  # a line of the colour, out from the left edge
+
+    cut, centres = _cut_markers(disc | line, 13)
+
+    assert not cut[line].any()
+    if found:
+        assert centres.tolist() == [pytest.approx(centre, abs=1)]
+    else:
+        assert centres.size == 0

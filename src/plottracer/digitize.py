@@ -1298,7 +1298,10 @@ def _cut_markers(
     It is a blob of the colour's pixels that no marker found covers, which
     touches the left edge, as high as a marker is, ``size``, within
     ``_ALIKE_BLOBS``, or the bottom, as wide, and no further across than a
-    marker. Its centre is half a marker from its far side.
+    marker. Its centre is half a marker from its far side. A marker centred
+    outside the edge shows less of its height there, as a disc's chord
+    shortens away from its middle, so a blob reaching less than half a
+    marker across need only be as high as that chord.
 
     Returns:
         The blobs' pixels, and the column and row of each one's centre.
@@ -1311,14 +1314,23 @@ def _cut_markers(
     centres = []
     for label in range(1, count):
         left, top, wide, tall = (int(edge) for edge in stats[label, :4])
-        if left == 0 and _alike(tall, size) and wide <= size:
+        if left == 0 and _alike(tall, _chord(wide, size)) and wide <= size:
             centres.append((left + wide - size / 2 - 0.5, top + tall / 2 - 0.5))
-        elif top + tall == height and _alike(wide, size) and tall <= size:
+        elif top + tall == height and _alike(wide, _chord(tall, size)) and tall <= size:
             centres.append((left + wide / 2 - 0.5, top + size / 2 - 0.5))
         else:
             continue
         cut |= blobs == label
     return cut, np.array(centres, dtype=np.float64).reshape(-1, 2)
+
+
+def _chord(depth: float, size: float) -> float:
+    """Return the widest chord of a disc ``size`` across, cut ``depth`` into it.
+
+    That is the chord along the cut if it lies less than half way in, and
+    the disc's width otherwise.
+    """
+    return 2 * math.sqrt(depth * (size - depth)) if 2 * depth < size else size
 
 
 def _alike(value: float, size: float) -> bool:
