@@ -269,6 +269,11 @@
 - `--symlog AXIS=C` calibrates a symmetric logarithmic (symlog) axis from `-p`
   reference points, linear within C of 0 and logarithmic beyond, as matplotlib
   draws it (#104). Such an axis is not yet read from its tick labels.
+- With `-m`, a legend key's marker is scaled to the size of its colour's
+  markers in the plot when the legend draws them smaller or larger, as
+  PlotQA's does, and markers the y- or x-axis cuts through are found too
+  (#53). On the 102 PlotQA charts, markers mode's mean numeric F1 rises from
+  0.047 to 0.587.
 
 ## 0.2.0 (2026-11-26)
 

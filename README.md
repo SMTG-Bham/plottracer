@@ -447,9 +447,13 @@ plottracer examples/markers.png \
 
 plottracer cuts each key's marker out of the legend, in its colour, leaving
 out the line through it, and finds the markers of that shape and colour in
-the plot. The CSV has a point at the middle of each marker, numbered by series
-in the order of the `-m` options, and plottracer prints how many markers each
-series has:
+the plot. A legend may draw its markers smaller or larger than the plot does:
+if a key's colour is its own, and three or more alike, round markers of it in
+the plot differ in size from the key's, the key's marker is scaled to theirs.
+Such a colour's markers that the y- or x-axis cuts through, as at the first
+category, are found too. The CSV has a point at the middle of each marker,
+numbered by series in the order of the `-m` options, and plottracer prints how
+many markers each series has:
 
 ```text
 plottracer: markers found in each series: 19, 19, 19, 19

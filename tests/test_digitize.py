@@ -32,7 +32,7 @@ from plottracer import (
     trace_curves,
     trace_series,
 )
-from plottracer.digitize import _classify, _depth, _spread_markers
+from plottracer.digitize import _classify, _depth, _Key, _sized, _spread_markers
 
 type Function = Callable[[npt.NDArray[np.float64]], npt.NDArray[np.float64]]
 
@@ -1598,3 +1598,37 @@ def test_classifies_large_images_by_blocks_of_rows(
 def test_an_empty_colour_lies_no_depth_inside_itself() -> None:
     empty = np.zeros((10, 10), dtype=np.bool_)
     assert _depth(empty, empty.astype(np.intp)) == 0
+
+
+@pytest.mark.parametrize(
+    ("ink", "size"),
+    [
+        (_discs([(100, 100), (300, 120), (500, 90)]), 13),  # 13 across: scaled
+        (_discs([(100, 100), (300, 120), (500, 90)], radius=3), 7),  # like the key
+        (_discs([(100, 100), (300, 120)]), 7),  # too few to go by
+        (np.zeros((300, 1000), dtype=np.bool_), 7),
+    ],
+)
+def test_scales_a_key_to_its_markers_in_the_plot(
+    ink: npt.NDArray[np.bool_], size: int
+) -> None:
+    """A legend may draw its markers smaller than the plot does (#53)."""
+    shape = np.zeros((9, 9), dtype=np.float32)
+    cv2.circle(shape, (4, 4), 3, 1.0, -1)
+    key = _Key(shape, np.ones_like(shape), 0, 7, 10.0, 10.0)
+
+    sized = _sized(key, ink.astype(np.float32))
+
+    assert sized.size == size
+    assert sized.shape.shape == sized.mask.shape
+    assert (sized.shape.shape[0] > shape.shape[0]) == (size > key.size)
+
+
+def test_does_not_scale_a_key_to_dashes() -> None:
+    dashes = np.zeros((300, 1000), dtype=np.float32)
+    for left in (100, 300, 500):
+        dashes[100:103, left : left + 30] = 1  # long and thin, not markers
+    shape = np.ones((9, 9), dtype=np.float32)
+    key = _Key(shape, shape, 0, 7, 10.0, 10.0)
+
+    assert _sized(key, dashes) is key

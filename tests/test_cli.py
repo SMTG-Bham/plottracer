@@ -3561,3 +3561,41 @@ def test_symlog_needs_reference_points(capsys: pytest.CaptureFixture[str]) -> No
     with pytest.raises(SystemExit):
         main([str(EXAMPLES / "series.png"), "--symlog", "y=1"])
     assert "--symlog needs -p" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("start", [-0.5, 0])
+def test_finds_markers_drawn_larger_than_their_legend_keys(
+    start: float, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """PlotQA's legend draws its dots smaller than the plot does (#53).
+
+    Starting at 0, the y-axis cuts through the first markers, as in PlotQA.
+    """
+    figure = Figure(figsize=(6.4, 4), dpi=100)
+    axes = figure.subplots()
+    x = np.arange(6)
+    low, high = (
+        np.array([2.0, 2.8, 1.9, 1.9, 2.3, 2.2]),
+        np.array([3, 3.8, 3, 3.1, 3.5, 3.4]),
+    )
+    for values, colour, name in ((low, "#f0e68c", "low"), (high, "#66cdaa", "high")):
+        axes.plot(x, values, "o", color=colour, ms=10, label=name, clip_on=False)
+    axes.set(xlim=(start, 5.5), ylim=(0, 4.5))
+    legend = axes.legend(loc="lower right", markerscale=0.6)
+    path = tmp_path / "keys.png"
+    figure.savefig(path)
+    hints = []
+    for handle in legend.legend_handles:
+        assert handle is not None
+        box = handle.get_window_extent()
+        hints += ["-m", f"{(box.x0 + box.x1) / 2:g},{(box.y0 + box.y1) / 2:g}"]
+    for point in ((start, 0), (5.5, 0), (start, 4)):  # the axes' corners
+        place = axes.transData.transform(point)  # in pixels from the bottom left
+        hints += ["-p", "{},{}".format(*point), "-l", "{:g},{:g}".format(*place)]
+
+    assert main([str(path), *hints]) == 0
+    rows = list(csv.DictReader(capsys.readouterr().out.splitlines()))
+    for name, values in (("low", low), ("high", high)):
+        own = [row for row in rows if row["series"] == name]
+        np.testing.assert_allclose([float(r["x"]) for r in own], x, atol=0.05)
+        np.testing.assert_allclose([float(r["y"]) for r in own], values, atol=0.05)

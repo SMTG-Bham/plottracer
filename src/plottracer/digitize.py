@@ -5,8 +5,9 @@ import itertools
 import math
 import os
 import warnings
+from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
 import cv2
@@ -1019,6 +1020,11 @@ def find_marker_series(
     hidden, as ``_missing`` finds it. The keys themselves are not markers,
     if the legend lies in the plot area.
 
+    A legend key whose colour no other key has is scaled to the size of its
+    colour's markers in the plot, as ``_sized`` finds it, and that colour's
+    markers that the left or bottom edge of the plot area cuts through, which
+    no marker found covers, are added, as ``_cut_markers`` finds them.
+
     Args:
         image: Colour image of a plot.
         keys: The pixel position of the marker in each series' legend key,
@@ -1084,6 +1090,13 @@ def _marker_series(
     ]
     _warn_alike(keys, found)
     area = _ink_levels(_offsets(plot), palette)
+    # A key's colour shows its markers alone only if no other key has it.
+    shared = Counter(key.colour for key in found)
+    alone = [key.legend and shared[key.colour] == 1 for key in found]
+    found = [
+        _sized(key, area[key.colour]) if own else key
+        for key, own in zip(found, alone, strict=True)
+    ]
     markers = [
         marker
         for colour in range(len(palette))
@@ -1092,6 +1105,15 @@ def _marker_series(
     markers += _uncover(area, found, markers)
     markers = _rethink(area, found, markers)
     missing = _missing(found, markers)
+    covered = _footprints(plot.shape, markers)
+    cut = [
+        _cut_markers(
+            _without_specks(area[key.colour] >= _CONTRAST / 255) & ~covered, key.size
+        )[1]
+        if own
+        else np.empty((0, 2))
+        for key, own in zip(found, alone, strict=True)
+    ]
 
     # The centre of the pixel in column c and row r is at
     # (c + 0.5, height - r - 0.5).
@@ -1101,9 +1123,14 @@ def _marker_series(
     series = []
     for key in range(len(keys)):
         own = sorted(
-            (*placed(marker.row, marker.column), marker.ambiguous)
-            for marker in markers
-            if marker.key == key
+            [
+                *(
+                    (*placed(marker.row, marker.column), marker.ambiguous)
+                    for marker in markers
+                    if marker.key == key
+                ),
+                *((*placed(row, column), False) for column, row in cut[key]),
+            ]
         )
         series.append(
             MarkerSeries(
@@ -3399,6 +3426,39 @@ def _ink_levels(
         np.where(shown & (nearest == index), levels[..., index], 0).astype(np.float32)
         for index in range(len(palette))
     ]
+
+
+def _sized(key: _Key, levels: npt.NDArray[np.float32]) -> _Key:
+    """Return a legend key's marker at the size of its colour's markers in a plot.
+
+    A legend may draw its markers smaller or larger than the plot does, as
+    PlotQA's do. If ``_MIN_MARKERS`` or more pieces of the key's colour in
+    the plot, ``levels`` giving its ink, are round and alike, as
+    ``_markers_alone`` finds markers, and their median size differs from
+    the key's by more than ``_ALIKE_BLOBS``, the key's marker and mask are
+    scaled to it.
+    """
+    ink = _without_specks(levels >= _CONTRAST / 255)
+    labelled = cv2.connectedComponentsWithStats(ink.astype(np.uint8))
+    blobs, stats = (np.asarray(part, dtype=np.intp) for part in labelled[1:3])
+    if len(stats) - 1 < _MIN_MARKERS:
+        return key
+    areas = stats[1:, cv2.CC_STAT_AREA]
+    sizes = stats[1:, [cv2.CC_STAT_WIDTH, cv2.CC_STAT_HEIGHT]].max(axis=1)
+    alike = _within(areas, _ALIKE_BLOBS) & _within(sizes, _ALIKE_BLOBS) & _round(blobs)
+    if np.count_nonzero(alike) < _MIN_MARKERS:
+        return key
+    ratio = float(np.median(sizes[alike])) / key.size
+    if 1 / _ALIKE_BLOBS <= ratio <= _ALIKE_BLOBS:
+        return key
+    shape, mask = (
+        np.asarray(
+            cv2.resize(part, None, fx=ratio, fy=ratio, interpolation=cv2.INTER_LINEAR),
+            dtype=np.float32,
+        )
+        for part in (key.shape, key.mask)
+    )
+    return replace(key, shape=shape, mask=mask, size=round(key.size * ratio))
 
 
 def _key_marker(
