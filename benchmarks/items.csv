@@ -7,8 +7,8 @@ line_372,ChartX line_chart,automatic,0.0,non-numeric x labels,0
 line_190,ChartX line_chart,automatic,1.0,complete numeric match,10
 line_459,ChartX line_chart,automatic,0.0,non-numeric x labels,0
 line_296,ChartX line_chart,automatic,0.0,non-numeric x labels,0
-line_9,ChartX line_chart,automatic,0.7878787878787878,line and markers selected in the same ink,11
-line_478,ChartX line_chart,automatic,0.7142857142857143,line and markers selected in the same ink,8
+line_9,ChartX line_chart,automatic,0.9142857142857143,partial coverage of labelled x positions,13
+line_478,ChartX line_chart,automatic,0.9655172413793104,partial coverage of labelled x positions,9
 line_137,ChartX line_chart,automatic,0.8823529411764706,partial coverage of labelled x positions,12
 line_350,ChartX line_chart,automatic,0.8571428571428571,partial coverage of labelled x positions,7
 line_301,ChartX line_chart,automatic,0.0,non-numeric x labels,0
@@ -25,21 +25,21 @@ line_144,ChartX line_chart,automatic,0.9655172413793104,numeric mismatch at samp
 line_361,ChartX line_chart,automatic,0.0,non-numeric x labels,0
 line_313,ChartX line_chart,automatic,1.0,complete numeric match,16
 line_295,ChartX line_chart,automatic,0.0,non-numeric x labels,0
-line_110,ChartX line_chart,automatic,0.6363636363636364,partial coverage of labelled x positions,8
+line_110,ChartX line_chart,automatic,0.9090909090909091,partial coverage of labelled x positions,8
 line_335,ChartX line_chart,automatic,0.0,non-numeric x labels,0
 line_238,ChartX line_chart,automatic,1.0,complete numeric match,15
 line_449,ChartX line_chart,automatic,0.8888888888888888,partial coverage of labelled x positions,12
 line_76,ChartX line_chart,automatic,0.0,non-numeric x labels,0
 line_438,ChartX line_chart,automatic,0.0,series detection or count,0
 line_213,ChartX line_chart,automatic,0.9090909090909091,numeric mismatch at sampled positions,8
-line_232,ChartX line_chart,automatic,0.6976744186046512,line and markers selected in the same ink,13
+line_232,ChartX line_chart,automatic,1.0,complete numeric match,15
 line_66,ChartX line_chart,automatic,0.0,non-numeric x labels,0
 line_7,ChartX line_chart,automatic,0.0,non-numeric x labels,0
 line_452,ChartX line_chart,automatic,0.9714285714285714,partial coverage of labelled x positions,11
 line_300,ChartX line_chart,automatic,0.8571428571428571,numeric mismatch at sampled positions,8
 line_306,ChartX line_chart,automatic,0.0,non-numeric x labels,0
 line_17,ChartX line_chart,automatic,0.9285714285714286,numeric mismatch at sampled positions,12
-line_16,ChartX line_chart,automatic,0.7777777777777778,line and markers selected in the same ink,12
+line_16,ChartX line_chart,automatic,0.95,numeric mismatch at sampled positions,16
 line_220,ChartX line_chart,automatic,0.0,non-numeric x labels,0
 line_481,ChartX line_chart,automatic,0.0,axis reading or calibration,0
 line_408,ChartX line_chart,automatic,0.0,non-numeric x labels,0
@@ -47,23 +47,23 @@ line_212,ChartX line_chart,automatic,0.0,non-numeric x labels,0
 line_467,ChartX line_chart,automatic,1.0,complete numeric match,12
 line_217,ChartX line_chart,automatic,0.0,non-numeric x labels,0
 line_101,ChartX line_chart,automatic,1.0,complete numeric match,14
-line_159,ChartX line_chart,automatic,0.6428571428571429,line and markers selected in the same ink,16
+line_159,ChartX line_chart,automatic,0.7058823529411765,line and markers selected in the same ink,16
 line_199,ChartX line_chart,automatic,0.0,series detection or count,0
 line_num_99,ChartX line_chart_num,automatic,0.9411764705882353,numeric mismatch at sampled positions,12
 line_num_307,ChartX line_chart_num,automatic,0.0,non-numeric x labels,0
 line_num_144,ChartX line_chart_num,automatic,0.0,non-numeric x labels,0
 line_num_291,ChartX line_chart_num,automatic,0.0,axis reading or calibration,0
-line_num_152,ChartX line_chart_num,automatic,0.8148148148148148,line and markers selected in the same ink,12
+line_num_152,ChartX line_chart_num,automatic,0.7857142857142857,line and markers selected in the same ink,13
 line_num_39,ChartX line_chart_num,automatic,0.8,partial coverage of labelled x positions,15
 line_num_175,ChartX line_chart_num,automatic,0.9629629629629629,numeric mismatch at sampled positions,10
 line_num_468,ChartX line_chart_num,automatic,0.9743589743589743,numeric mismatch at sampled positions,14
 line_num_173,ChartX line_chart_num,automatic,0.0,non-numeric x labels,0
-line_num_280,ChartX line_chart_num,automatic,0.38461538461538464,partial coverage of labelled x positions,10
+line_num_280,ChartX line_chart_num,automatic,0.7857142857142857,numeric mismatch at sampled positions,12
 line_num_224,ChartX line_chart_num,automatic,0.8484848484848485,partial coverage of labelled x positions,13
 line_num_387,ChartX line_chart_num,automatic,0.875,partial coverage of labelled x positions,9
 line_num_108,ChartX line_chart_num,automatic,0.0,non-numeric x labels,0
-line_num_451,ChartX line_chart_num,automatic,0.4864864864864865,line and markers selected in the same ink,12
-line_num_496,ChartX line_chart_num,automatic,0.8125,line and markers selected in the same ink,11
+line_num_451,ChartX line_chart_num,automatic,0.75,numeric mismatch at sampled positions,15
+line_num_496,ChartX line_chart_num,automatic,0.0,series detection or count,0
 line_num_478,ChartX line_chart_num,automatic,0.0,non-numeric x labels,0
 line_num_379,ChartX line_chart_num,automatic,0.6206896551724138,partial coverage of labelled x positions,9
 line_num_47,ChartX line_chart_num,automatic,0.0,non-numeric x labels,0
@@ -71,7 +71,7 @@ line_num_76,ChartX line_chart_num,automatic,0.0,non-numeric x labels,0
 line_num_470,ChartX line_chart_num,automatic,0.9,partial coverage of labelled x positions,7
 line_num_256,ChartX line_chart_num,automatic,0.0,non-numeric x labels,0
 line_num_89,ChartX line_chart_num,automatic,0.0,non-numeric x labels,0
-line_num_195,ChartX line_chart_num,automatic,0.8,line and markers selected in the same ink,12
+line_num_195,ChartX line_chart_num,automatic,1.0,complete numeric match,15
 line_num_317,ChartX line_chart_num,automatic,0.88,partial coverage of labelled x positions,8
 line_num_178,ChartX line_chart_num,automatic,0.6,numeric mismatch at sampled positions,12
 line_num_434,ChartX line_chart_num,automatic,0.0,series detection or count,0
@@ -83,20 +83,20 @@ line_num_177,ChartX line_chart_num,automatic,0.8125,numeric mismatch at sampled 
 line_num_180,ChartX line_chart_num,automatic,0.9655172413793104,numeric mismatch at sampled positions,10
 line_num_236,ChartX line_chart_num,automatic,0.0,non-numeric x labels,0
 line_num_91,ChartX line_chart_num,automatic,0.0,non-numeric x labels,0
-line_num_288,ChartX line_chart_num,automatic,0.7391304347826086,partial coverage of labelled x positions,14
-line_num_385,ChartX line_chart_num,automatic,0.75,numeric mismatch at sampled positions,14
+line_num_288,ChartX line_chart_num,automatic,0.9565217391304348,partial coverage of labelled x positions,14
+line_num_385,ChartX line_chart_num,automatic,1.0,complete numeric match,14
 line_num_243,ChartX line_chart_num,automatic,0.7169811320754716,partial coverage of labelled x positions,20
-line_num_404,ChartX line_chart_num,automatic,0.8695652173913043,"partial coverage, ends within a pixel",15
+line_num_404,ChartX line_chart_num,automatic,0.9787234042553191,numeric mismatch at sampled positions,16
 line_num_77,ChartX line_chart_num,automatic,1.0,complete numeric match,10
 line_num_395,ChartX line_chart_num,automatic,0.6875,line and markers selected in the same ink,14
 line_num_93,ChartX line_chart_num,automatic,0.0,non-numeric x labels,0
 line_num_283,ChartX line_chart_num,automatic,0.0,axis reading or calibration,0
 line_num_181,ChartX line_chart_num,automatic,0.0,non-numeric x labels,0
 line_num_269,ChartX line_chart_num,automatic,0.0,axis reading or calibration,0
-line_num_160,ChartX line_chart_num,automatic,0.6875,line and markers selected in the same ink,11
+line_num_160,ChartX line_chart_num,automatic,1.0,complete numeric match,15
 line_num_437,ChartX line_chart_num,automatic,0.0,non-numeric x labels,0
 line_num_182,ChartX line_chart_num,automatic,0.0,non-numeric x labels,0
-line_num_277,ChartX line_chart_num,automatic,0.65,partial coverage of labelled x positions,12
+line_num_277,ChartX line_chart_num,automatic,0.6829268292682927,partial coverage of labelled x positions,13
 line_num_351,ChartX line_chart_num,automatic,0.9565217391304348,numeric mismatch at sampled positions,8
 line_num_217,ChartX line_chart_num,automatic,0.9333333333333333,numeric mismatch at sampled positions,12
 plotqa_0000,PlotQA dot-line,automatic,1.0,complete numeric match,12
