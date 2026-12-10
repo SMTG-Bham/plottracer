@@ -7,6 +7,7 @@ import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import cv2
 import numpy as np
@@ -26,9 +27,11 @@ from plottracer.axes import (
     _in_line_along,
     _lost_characters,
     _merged,
+    _NoTicksError,
     _number,
     _padded,
     _parted_lines,
+    _read_axes,
     _read_sideways,
     _read_small_ticks,
     _read_text,
@@ -2424,3 +2427,34 @@ def test_finds_labels_beyond_tick_marks_outside_the_axes() -> None:
         (24, 56, 34, 64),
         (24, 95, 34, 103),
     ]
+
+
+@pytest.mark.parametrize("parts", [True, False])
+def test_reads_parted_lines_when_no_ticks_are_found(
+    monkeypatch: pytest.MonkeyPatch, *, parts: bool
+) -> None:
+    """Lines of labels run together are parted before labels are read alone (#69).
+
+    Whether OCR runs a row of labels together depends on its version, so
+    the retry is tested apart from it.
+    """
+    image = np.full((60, 100, 3), 255, dtype=np.uint8)
+    line, piece = _Text("[a 0 021", 10, 4, 90, 14), _Text("Jan 2020", 10, 4, 30, 14)
+    fitted = cast("Axes", SimpleNamespace(name="fitted"))
+    seen = []
+
+    def fit(_image: Image, texts: list[_Text], _ink: object) -> Axes:
+        seen.append(list(texts))
+        if texts == [piece] and parts:
+            return fitted
+        raise _NoTicksError("x")
+
+    monkeypatch.setattr(axes, "_fit_axes", fit)
+    monkeypatch.setattr(axes, "_parted_lines", lambda *_: [piece])
+
+    if parts:
+        assert _read_axes(image, [line], retry_small=False) is fitted
+    else:
+        with pytest.raises(_NoTicksError):
+            _read_axes(image, [line], retry_small=False)
+    assert seen == [[line], [piece]]
