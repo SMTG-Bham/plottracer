@@ -34,10 +34,9 @@ At `45db93d`, the first commit measured, plottracer scored 0.322 over all 202 ch
 
 | First observable outcome | Automatic | Axis hints | Axis and marker hints |
 | --- | ---: | ---: | ---: |
-| axis reading or calibration | 51 | 0 | 0 |
+| axis reading or calibration | 38 | 0 | 0 |
 | complete numeric match | 42 | 14 | 17 |
 | line and markers selected in the same ink | 11 | 0 | 0 |
-| marker key or shape | 0 | 3 | 0 |
 | no markers from any legend key | 0 | 0 | 3 |
 | no sampled x in trace domain | 0 | 2 | 2 |
 | non-numeric x labels | 42 | 0 | 0 |
@@ -46,7 +45,7 @@ At `45db93d`, the first commit measured, plottracer scored 0.322 over all 202 ch
 | partial coverage of labelled x positions | 26 | 17 | 39 |
 | partial coverage, ends within a pixel | 7 | 40 | 29 |
 | selected ink absent from annotation palette | 0 | 5 | 0 |
-| series detection or count | 0 | 20 | 0 |
+| series detection or count | 13 | 23 | 0 |
 
 ## How the scores are calculated
 
@@ -54,7 +53,7 @@ Numeric F1 is the mean of per-chart scores. Failed runs and unaddressable catego
 
 The scorer averages y values at duplicate output x coordinates and linearly interpolates at the table's x positions, strictly within the observed trace. For PlotQA, automatic extraction is queried at the printed numeric labels, while manual calibration uses annotated category ordinals. This matters for charts with equally spaced but nonconsecutive years. The scorer assigns series one-to-one to minimise absolute error, charging one range for a missing position during assignment. It reports y errors only for available positions on outputs with the expected series count. For PlotQA the denominator is the span of the labelled y ticks. For ChartX it is the span of the ground-truth y data, since tick geometry is unavailable. The median and p95 pool individual positions. Failures and missing positions reduce coverage, so compare the counts as well as the percentiles.
 
-Each run has one observable outcome. Categorical labels take precedence over an axis-reading failure. After extraction, the bins distinguish selecting markers and a line in the same ink, a colour over 60 RGB levels in Euclidean distance from all annotated PlotQA inks, missing x coverage, and residual numeric disagreement. Missing coverage is split by how far the missing x positions lie beyond their traces: within 1.5 pixels, as rounding at a trace's end leaves them, or further, as a missing point does ([#55](https://github.com/SMTG-Bham/plottracer/issues/55)); the scores do not change. The category describes a symptom and can coexist with other errors. Individual item IDs, scores, outcomes and counts are in [items.csv](items.csv). The largest gaps have dedicated issues for [axis reading](https://github.com/SMTG-Bham/plottracer/issues/52), [marker keys](https://github.com/SMTG-Bham/plottracer/issues/53), [category labels](https://github.com/SMTG-Bham/plottracer/issues/54), and [series detection and coverage](https://github.com/SMTG-Bham/plottracer/issues/55).
+Each run has one observable outcome. A failed run is classified by the error it ends with. Categorical labels take precedence over an axis-reading failure. After extraction, the bins distinguish selecting markers and a line in the same ink, a colour over 60 RGB levels in Euclidean distance from all annotated PlotQA inks, missing x coverage, and residual numeric disagreement. Missing coverage is split by how far the missing x positions lie beyond their traces: within 1.5 pixels, as rounding at a trace's end leaves them, or further, as a missing point does ([#55](https://github.com/SMTG-Bham/plottracer/issues/55)); the scores do not change. The category describes a symptom and can coexist with other errors. Individual item IDs, scores, outcomes and counts are in [items.csv](items.csv). The largest gaps have dedicated issues for [axis reading](https://github.com/SMTG-Bham/plottracer/issues/52), [marker keys](https://github.com/SMTG-Bham/plottracer/issues/53), [category labels](https://github.com/SMTG-Bham/plottracer/issues/54), and [series detection and coverage](https://github.com/SMTG-Bham/plottracer/issues/55).
 
 ## Reproduce
 

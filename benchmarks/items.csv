@@ -30,7 +30,7 @@ line_335,ChartX line_chart,automatic,0.0,non-numeric x labels,0
 line_238,ChartX line_chart,automatic,1.0,complete numeric match,15
 line_449,ChartX line_chart,automatic,0.8888888888888888,partial coverage of labelled x positions,12
 line_76,ChartX line_chart,automatic,0.0,non-numeric x labels,0
-line_438,ChartX line_chart,automatic,0.0,axis reading or calibration,0
+line_438,ChartX line_chart,automatic,0.0,series detection or count,0
 line_213,ChartX line_chart,automatic,0.9090909090909091,numeric mismatch at sampled positions,8
 line_232,ChartX line_chart,automatic,0.6976744186046512,line and markers selected in the same ink,13
 line_66,ChartX line_chart,automatic,0.0,non-numeric x labels,0
@@ -48,7 +48,7 @@ line_467,ChartX line_chart,automatic,1.0,complete numeric match,12
 line_217,ChartX line_chart,automatic,0.0,non-numeric x labels,0
 line_101,ChartX line_chart,automatic,1.0,complete numeric match,14
 line_159,ChartX line_chart,automatic,0.6428571428571429,line and markers selected in the same ink,16
-line_199,ChartX line_chart,automatic,0.0,axis reading or calibration,0
+line_199,ChartX line_chart,automatic,0.0,series detection or count,0
 line_num_99,ChartX line_chart_num,automatic,0.9411764705882353,numeric mismatch at sampled positions,12
 line_num_307,ChartX line_chart_num,automatic,0.0,non-numeric x labels,0
 line_num_144,ChartX line_chart_num,automatic,0.0,non-numeric x labels,0
@@ -74,7 +74,7 @@ line_num_89,ChartX line_chart_num,automatic,0.0,non-numeric x labels,0
 line_num_195,ChartX line_chart_num,automatic,0.8,line and markers selected in the same ink,12
 line_num_317,ChartX line_chart_num,automatic,0.88,partial coverage of labelled x positions,8
 line_num_178,ChartX line_chart_num,automatic,0.6,numeric mismatch at sampled positions,12
-line_num_434,ChartX line_chart_num,automatic,0.0,axis reading or calibration,0
+line_num_434,ChartX line_chart_num,automatic,0.0,series detection or count,0
 line_num_154,ChartX line_chart_num,automatic,0.0,non-numeric x labels,0
 line_num_372,ChartX line_chart_num,automatic,0.0,non-numeric x labels,0
 line_num_417,ChartX line_chart_num,automatic,0.0,non-numeric x labels,0
@@ -102,7 +102,7 @@ line_num_217,ChartX line_chart_num,automatic,0.9333333333333333,numeric mismatch
 plotqa_0000,PlotQA dot-line,automatic,1.0,complete numeric match,12
 plotqa_0000,PlotQA dot-line,hinted,0.9090909090909091,selected ink absent from annotation palette,8
 plotqa_0000,PlotQA dot-line,markers,0.9090909090909091,"partial coverage, ends within a pixel",10
-plotqa_0001,PlotQA dot-line,automatic,0.0,axis reading or calibration,0
+plotqa_0001,PlotQA dot-line,automatic,0.0,series detection or count,0
 plotqa_0001,PlotQA dot-line,hinted,0.0,series detection or count,0
 plotqa_0001,PlotQA dot-line,markers,0.0,one or more empty marker series,0
 plotqa_0002,PlotQA dot-line,automatic,0.8571428571428571,"partial coverage, ends within a pixel",7
@@ -117,7 +117,7 @@ plotqa_0004,PlotQA dot-line,markers,0.5,partial coverage of labelled x positions
 plotqa_0015,PlotQA dot-line,automatic,0.8888888888888888,partial coverage of labelled x positions,8
 plotqa_0015,PlotQA dot-line,hinted,0.75,"partial coverage, ends within a pixel",6
 plotqa_0015,PlotQA dot-line,markers,0.8888888888888888,"partial coverage, ends within a pixel",8
-plotqa_0026,PlotQA dot-line,automatic,0.0,axis reading or calibration,0
+plotqa_0026,PlotQA dot-line,automatic,0.0,series detection or count,0
 plotqa_0026,PlotQA dot-line,hinted,0.0,series detection or count,0
 plotqa_0026,PlotQA dot-line,markers,0.6666666666666666,partial coverage of labelled x positions,3
 plotqa_0037,PlotQA dot-line,automatic,0.9090909090909091,partial coverage of labelled x positions,10
@@ -126,7 +126,7 @@ plotqa_0037,PlotQA dot-line,markers,0.9090909090909091,"partial coverage, ends w
 plotqa_0048,PlotQA dot-line,automatic,1.0,complete numeric match,16
 plotqa_0048,PlotQA dot-line,hinted,0.9333333333333333,"partial coverage, ends within a pixel",14
 plotqa_0048,PlotQA dot-line,markers,0.9333333333333333,partial coverage of labelled x positions,9
-plotqa_0059,PlotQA dot-line,automatic,0.0,axis reading or calibration,0
+plotqa_0059,PlotQA dot-line,automatic,0.0,series detection or count,0
 plotqa_0059,PlotQA dot-line,hinted,0.0,series detection or count,0
 plotqa_0059,PlotQA dot-line,markers,1.0,complete numeric match,5
 plotqa_0070,PlotQA dot-line,automatic,1.0,complete numeric match,10
@@ -171,13 +171,13 @@ plotqa_0192,PlotQA dot-line,markers,0.0,partial coverage of labelled x positions
 plotqa_0203,PlotQA dot-line,automatic,1.0,complete numeric match,6
 plotqa_0203,PlotQA dot-line,hinted,0.0,no sampled x in trace domain,0
 plotqa_0203,PlotQA dot-line,markers,0.0,one or more empty marker series,0
-plotqa_0214,PlotQA dot-line,automatic,0.0,axis reading or calibration,0
+plotqa_0214,PlotQA dot-line,automatic,0.0,series detection or count,0
 plotqa_0214,PlotQA dot-line,hinted,0.0,series detection or count,0
 plotqa_0214,PlotQA dot-line,markers,0.0,one or more empty marker series,0
 plotqa_0225,PlotQA dot-line,automatic,0.8571428571428571,numeric mismatch at sampled positions,12
 plotqa_0225,PlotQA dot-line,hinted,0.8571428571428571,partial coverage of labelled x positions,9
 plotqa_0225,PlotQA dot-line,markers,0.0,partial coverage of labelled x positions,5
-plotqa_0226,PlotQA dot-line,automatic,0.0,axis reading or calibration,0
+plotqa_0226,PlotQA dot-line,automatic,0.0,series detection or count,0
 plotqa_0226,PlotQA dot-line,hinted,0.8888888888888888,partial coverage of labelled x positions,8
 plotqa_0226,PlotQA dot-line,markers,0.75,partial coverage of labelled x positions,4
 plotqa_0237,PlotQA dot-line,automatic,0.0,axis reading or calibration,0
@@ -193,7 +193,7 @@ plotqa_0270,PlotQA dot-line,automatic,1.0,complete numeric match,8
 plotqa_0270,PlotQA dot-line,hinted,1.0,complete numeric match,8
 plotqa_0270,PlotQA dot-line,markers,1.0,one or more empty marker series,0
 plotqa_0281,PlotQA dot-line,automatic,0.0,axis reading or calibration,0
-plotqa_0281,PlotQA dot-line,hinted,0.0,marker key or shape,0
+plotqa_0281,PlotQA dot-line,hinted,0.0,series detection or count,0
 plotqa_0281,PlotQA dot-line,markers,0.5714285714285714,one or more empty marker series,0
 plotqa_0292,PlotQA dot-line,automatic,0.6,partial coverage of labelled x positions,6
 plotqa_0292,PlotQA dot-line,hinted,0.9230769230769231,"partial coverage, ends within a pixel",12
@@ -255,7 +255,7 @@ plotqa_0470,PlotQA dot-line,markers,0.0,no sampled x in trace domain,0
 plotqa_0481,PlotQA dot-line,automatic,0.0,axis reading or calibration,0
 plotqa_0481,PlotQA dot-line,hinted,0.9230769230769231,partial coverage of labelled x positions,12
 plotqa_0481,PlotQA dot-line,markers,0.8333333333333334,"partial coverage, ends within a pixel",11
-plotqa_0492,PlotQA dot-line,automatic,0.0,axis reading or calibration,0
+plotqa_0492,PlotQA dot-line,automatic,0.0,series detection or count,0
 plotqa_0492,PlotQA dot-line,hinted,0.0,series detection or count,0
 plotqa_0492,PlotQA dot-line,markers,0.0,partial coverage of labelled x positions,6
 plotqa_0503,PlotQA dot-line,automatic,0.0,axis reading or calibration,0
@@ -277,7 +277,7 @@ plotqa_0558,PlotQA dot-line,automatic,0.0,axis reading or calibration,0
 plotqa_0558,PlotQA dot-line,hinted,0.0,selected ink absent from annotation palette,9
 plotqa_0558,PlotQA dot-line,markers,1.0,complete numeric match,9
 plotqa_0559,PlotQA dot-line,automatic,0.0,axis reading or calibration,0
-plotqa_0559,PlotQA dot-line,hinted,0.0,marker key or shape,0
+plotqa_0559,PlotQA dot-line,hinted,0.0,series detection or count,0
 plotqa_0559,PlotQA dot-line,markers,0.0,no markers from any legend key,0
 plotqa_0570,PlotQA dot-line,automatic,1.0,complete numeric match,8
 plotqa_0570,PlotQA dot-line,hinted,1.0,complete numeric match,8
@@ -298,7 +298,7 @@ plotqa_0625,PlotQA dot-line,automatic,0.5,partial coverage of labelled x positio
 plotqa_0625,PlotQA dot-line,hinted,0.0,series detection or count,0
 plotqa_0625,PlotQA dot-line,markers,0.36363636363636365,partial coverage of labelled x positions,4
 plotqa_0636,PlotQA dot-line,automatic,0.0,axis reading or calibration,0
-plotqa_0636,PlotQA dot-line,hinted,0.0,marker key or shape,0
+plotqa_0636,PlotQA dot-line,hinted,0.0,series detection or count,0
 plotqa_0636,PlotQA dot-line,markers,0.6,partial coverage of labelled x positions,8
 plotqa_0647,PlotQA dot-line,automatic,1.0,complete numeric match,14
 plotqa_0647,PlotQA dot-line,hinted,1.0,complete numeric match,14
@@ -324,7 +324,7 @@ plotqa_0703,PlotQA dot-line,markers,0.9230769230769231,partial coverage of label
 plotqa_0714,PlotQA dot-line,automatic,1.0,complete numeric match,10
 plotqa_0714,PlotQA dot-line,hinted,0.8888888888888888,"partial coverage, ends within a pixel",8
 plotqa_0714,PlotQA dot-line,markers,0.0,partial coverage of labelled x positions,7
-plotqa_0725,PlotQA dot-line,automatic,0.0,axis reading or calibration,0
+plotqa_0725,PlotQA dot-line,automatic,0.0,series detection or count,0
 plotqa_0725,PlotQA dot-line,hinted,0.0,series detection or count,0
 plotqa_0725,PlotQA dot-line,markers,0.0,partial coverage of labelled x positions,4
 plotqa_0736,PlotQA dot-line,automatic,0.0,axis reading or calibration,0
@@ -336,7 +336,7 @@ plotqa_0747,PlotQA dot-line,markers,1.0,complete numeric match,10
 plotqa_0758,PlotQA dot-line,automatic,1.0,complete numeric match,14
 plotqa_0758,PlotQA dot-line,hinted,0.9230769230769231,"partial coverage, ends within a pixel",12
 plotqa_0758,PlotQA dot-line,markers,0.8333333333333334,"partial coverage, ends within a pixel",10
-plotqa_0769,PlotQA dot-line,automatic,0.0,axis reading or calibration,0
+plotqa_0769,PlotQA dot-line,automatic,0.0,series detection or count,0
 plotqa_0769,PlotQA dot-line,hinted,0.0,series detection or count,0
 plotqa_0769,PlotQA dot-line,markers,0.8571428571428571,partial coverage of labelled x positions,3
 plotqa_0780,PlotQA dot-line,automatic,0.0,axis reading or calibration,0
@@ -345,7 +345,7 @@ plotqa_0780,PlotQA dot-line,markers,0.0,partial coverage of labelled x positions
 plotqa_0781,PlotQA dot-line,automatic,1.0,complete numeric match,14
 plotqa_0781,PlotQA dot-line,hinted,1.0,complete numeric match,14
 plotqa_0781,PlotQA dot-line,markers,0.0,partial coverage of labelled x positions,7
-plotqa_0792,PlotQA dot-line,automatic,0.0,axis reading or calibration,0
+plotqa_0792,PlotQA dot-line,automatic,0.0,series detection or count,0
 plotqa_0792,PlotQA dot-line,hinted,0.0,series detection or count,0
 plotqa_0792,PlotQA dot-line,markers,0.75,partial coverage of labelled x positions,4
 plotqa_0803,PlotQA dot-line,automatic,0.0,axis reading or calibration,0
@@ -402,6 +402,6 @@ plotqa_0969,PlotQA dot-line,markers,0.9090909090909091,partial coverage of label
 plotqa_0980,PlotQA dot-line,automatic,0.0,axis reading or calibration,0
 plotqa_0980,PlotQA dot-line,hinted,1.0,complete numeric match,14
 plotqa_0980,PlotQA dot-line,markers,1.0,complete numeric match,11
-plotqa_0991,PlotQA dot-line,automatic,0.0,axis reading or calibration,0
+plotqa_0991,PlotQA dot-line,automatic,0.0,series detection or count,0
 plotqa_0991,PlotQA dot-line,hinted,0.0,series detection or count,0
 plotqa_0991,PlotQA dot-line,markers,0.0,no markers from any legend key,0

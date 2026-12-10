@@ -137,7 +137,10 @@ def score(case, results, mode):
         reason = "non-numeric x labels"
         xs = []
     if status and not reason:
-        reason = diagnose(path.with_suffix(".log").read_text().lower())
+        log = path.with_suffix(".log").read_text().lower()
+        # The error, not the axes the CLI printed before it, says what failed.
+        errors = [line for line in log.splitlines() if "error:" in line]
+        reason = diagnose("\n".join(errors) or log)
     if reason:
         return 0.0, [], reason
     rows = samples_from_csv(path.with_suffix(".csv"), xs)
