@@ -1076,13 +1076,21 @@ misread as a power. As on a linear axis, three labelled ticks are needed, so
 an axis labelled only at 10⁰ and 10¹ cannot be read.
 
 A symmetric logarithmic axis, as matplotlib's `symlog` scale draws it, with
-labels such as −10², −10¹, −10⁰, 0, 10⁰, 10¹, 10², cannot be read yet, and
-is refused with a message that names the scale, rather than read as a
-logarithmic axis from its positive labels. Give its reference points with
-`-p` instead, and `--symlog` with the axis and its linear threshold, the
-`linthresh` it was drawn with, the smallest power either side of 0 that is
-labelled: within it of 0 the axis is linear, and beyond it logarithmic, as
-matplotlib draws it in base 10 with a `linscale` of 1.
+labels such as −10², −10¹, −10⁰, 0, 10⁰, 10¹, 10², is read as one, rather
+than as a logarithmic axis from its positive labels. Within its linear
+threshold, the `linthresh` it was drawn with, of 0 the axis is linear, and
+beyond it logarithmic, as matplotlib draws it in base 10 with a `linscale`
+of 1. The threshold is taken to be the one, 1, 2 or 5 times a power of ten,
+that puts the most labels in line, as `linthresh` usually is:
+
+```text
+plottracer: symlog y-axis, linear within 1 of 0, with ticks at -10, -1, 0, 1, 10
+```
+
+An axis whose labels look so but are in line on no such scale, as with
+another `linscale`, is refused with a message that names the scale. Give
+its reference points with `-p` instead, and `--symlog` with the axis and its
+linear threshold:
 
 ```bash
 plottracer symlog.png --symlog y=1 \

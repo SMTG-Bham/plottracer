@@ -2736,21 +2736,68 @@ def test_axis_titles_never_take_the_name_of_another_column() -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("suffix", "threshold"),
+    [("png", 1), ("pdf", 1), ("svg", 1), ("png", 2), ("png", 0.1)],
+)
+def test_reads_a_symlog_axis(
+    suffix: str, threshold: float, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Powers of ten around 0 are a symmetric logarithmic axis's labels (#104).
+
+    Its linear threshold is the one, 1, 2 or 5 times a power of ten, that
+    puts the most of them in line.
+    """
+    figure = Figure(figsize=(6.4, 4), dpi=100)
+    axes = figure.subplots()
+    x = np.linspace(0, 10, 400)
+    axes.plot(x, 50 * np.sin(x) * np.exp(-x / 4))
+    axes.set_yscale("symlog", linthresh=threshold)
+    axes.set_xlim(0, 10)
+    path = tmp_path / f"symlog.{suffix}"
+    figure.savefig(path)
+    sidecar = tmp_path / "symlog.json"
+
+    assert main([str(path), "--metadata", str(sidecar)]) == 0
+    captured = capsys.readouterr()
+    assert f"symlog y-axis, linear within {threshold:g} of 0," in captured.err
+    rows = np.array(list(csv.reader(captured.out.splitlines()))[1:], dtype=float)
+    # Within 1% of the plotted range of the curve, as the axis scales it, as
+    # for -p points.
+    dense = np.linspace(0, 10, 20000)
+    scaled = to_symlog(50 * np.sin(dense) * np.exp(-dense / 4), threshold)
+    span = np.ptp(scaled)
+    curve = np.column_stack([dense / 10, scaled / span])
+    found = np.column_stack([rows[:, 0] / 10, to_symlog(rows[:, 1], threshold) / span])
+    distances = np.linalg.norm(found[:, None] - curve[None], axis=2).min(axis=1)
+    assert np.percentile(distances, 99) < 0.01
+    record = json.loads(sidecar.read_text())
+    (entry,) = record["inputs"]
+    assert entry["plots"][0]["calibration"]["y"]["symlog"] == pytest.approx(threshold)
+    replay = shlex.split(record["reproduce"])
+    assert main(replay[1:]) == 0
+    assert capsys.readouterr().out == captured.out
+
+
 @pytest.mark.parametrize("suffix", ["pdf", "svg", "png"])
-def test_symlog_axes_are_refused(
+def test_refuses_a_symlog_axis_out_of_line(
     suffix: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Read as logarithmic, every value below 1 came out small and positive (#83)."""
+    """Read as logarithmic, every value below 1 came out small and positive (#83).
+
+    With a linscale other than 1, the labels are in line on no symlog scale
+    that plottracer reads.
+    """
     figure = Figure(figsize=(6.4, 4), dpi=100)
     axes = figure.subplots()
     x = np.linspace(0, 10, 200)
     axes.plot(x, 100 * np.sin(x))
-    axes.set_yscale("symlog", linthresh=1)
+    axes.set_yscale("symlog", linthresh=1, linscale=3)
     path = tmp_path / f"symlog.{suffix}"
     figure.savefig(path)
 
     assert main([str(path)]) == 1
-    assert "as on a symmetric logarithmic (symlog) axis, which plottracer cannot " in (
+    assert "as on a symmetric logarithmic (symlog) axis, but are not in line " in (
         capsys.readouterr().err
     )
 

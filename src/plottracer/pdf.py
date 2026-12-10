@@ -25,10 +25,12 @@ from .axes import (
     Axes,
     _beside,
     _beyond,
+    _calibrated,
     _dated,
     _decimal_comma,
     _factor,
     _in_line,
+    _InLine,
     _lines,
     _lowest_row,
     _marking,
@@ -625,7 +627,7 @@ def _read_pdf_axes(drawing: Drawing, texts: list[_Text]) -> Axes:
     y_read = _in_line(y_column, lambda t: t.y, "y", None, height)
     if _right_of(y_column, x_row):
         return _read_right(drawing, texts, x_read, y_read, height)
-    (x_labels, x_values, x_log), (y_labels, y_values, y_log) = x_read, y_read
+    (x_labels, x_values, *_), (y_labels, y_values, *_) = x_read, y_read
 
     lines = np.vstack(
         [np.empty((0, 4)), *(path.segments for path in drawing.paths if path.stroke)]
@@ -679,9 +681,7 @@ def _read_pdf_axes(drawing: Drawing, texts: list[_Text]) -> Axes:
         (float(position), (value * y_scale + y_offset) * y_factor)
         for position, value in zip(y_positions, y_values, strict=True)
     )
-    calibration = Calibration.from_ticks(
-        x_ticks, y_ticks, origin, x_log=x_log, y_log=y_log
-    )
+    calibration = _calibrated(x_ticks, y_ticks, origin, x_read, y_read)
     axes = Axes(
         calibration,
         x_ticks,
@@ -706,7 +706,7 @@ def _read_pdf_axes(drawing: Drawing, texts: list[_Text]) -> Axes:
 
 def _right_axes(
     drawing: Drawing,
-    column: tuple[list[_Text], list[float], bool],
+    column: _InLine,
     words: Sequence[_Text],
     axes: Axes,
     height: float,
@@ -727,14 +727,14 @@ def _right_axes(
         right.ticks,
         (right.line, bottom),
         x_log=axes.calibration.x_log,
-        y_log=column[2],
+        y_log=column.log,
     )
     return Axes(
         calibration,
         axes.x_ticks,
         right.ticks,
         axes.x_title,
-        right.title or _unit_title(column[0], "y2"),
+        right.title or _unit_title(column.labels, "y2"),
         axes.x_offset,
         right.offset,
         y_colour=right.colour,
@@ -743,7 +743,7 @@ def _right_axes(
 
 def _right_y(
     drawing: Drawing,
-    column: tuple[list[_Text], list[float], bool],
+    column: _InLine,
     words: Sequence[_Text],
     frame: Point,
     height: float,
@@ -762,7 +762,7 @@ def _right_y(
     finds; and its title is the text right of its labels, as ``_y_title``
     reads it. Its colour is found as the left y-axis's is.
     """
-    labels, values, _ = column
+    labels, values = column.labels, column.values
     last, bottom = frame
     lines = np.vstack(
         [np.empty((0, 4)), *(path.segments for path in drawing.paths if path.stroke)]
@@ -803,8 +803,8 @@ def _right_y(
 def _read_right(
     drawing: Drawing,
     texts: Sequence[_Text],
-    x_read: tuple[list[_Text], list[float], bool],
-    y_read: tuple[list[_Text], list[float], bool],
+    x_read: _InLine,
+    y_read: _InLine,
     height: float,
 ) -> Axes:
     """Read the axes of a plot on a page whose y-axis tick labels lie right of it.
@@ -823,8 +823,8 @@ def _read_right(
     Raises:
         _NoTicksError: If the labels do not lie there, so are no y-axis's.
     """
-    x_labels, x_values, x_log = x_read
-    y_labels = y_read[0]
+    x_labels, x_values, *_ = x_read
+    y_labels = y_read.labels
     lines = np.vstack(
         [np.empty((0, 4)), *(path.segments for path in drawing.paths if path.stroke)]
     )
@@ -861,13 +861,11 @@ def _read_right(
         for position, value in zip(x_positions, x_values, strict=True)
     )
     return Axes(
-        Calibration.from_ticks(
-            x_ticks, right.ticks, origin, x_log=x_log, y_log=y_read[2]
-        ),
+        _calibrated(x_ticks, right.ticks, origin, x_read, y_read),
         x_ticks,
         right.ticks,
         x_title,
-        right.title or _unit_title(y_read[0], "y"),
+        right.title or _unit_title(y_read.labels, "y"),
         x_offset * x_factor,
         right.offset,
         y_colour=right.colour,

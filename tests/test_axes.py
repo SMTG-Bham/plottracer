@@ -2214,11 +2214,12 @@ def test_reads_tick_labels_of_the_column_s_unit_only() -> None:
         for text, y in [("1kHz", 50), ("2kHz", 100), ("5", 120), ("3kHz", 150)]
     ]
 
-    found, values, log = _in_line(labels, lambda t: t.y, "y", None, 10)
+    found, values, log, symlog = _in_line(labels, lambda t: t.y, "y", None, 10)
 
     assert [label.text for label in found] == ["1kHz", "2kHz", "3kHz"]
     assert values == [1000, 2000, 3000]
     assert not log
+    assert symlog is None
 
 
 DIGITS = [(0, 0, 3, 8), (5, 0, 3, 8), (10, 0, 3, 8), (15, 0, 3, 8)]

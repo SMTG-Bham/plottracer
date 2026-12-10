@@ -327,6 +327,13 @@
   of which can be read, such as a plot with a framed legend beside it, as
   PlotQA draws one, is read as one plot if it can be, instead of being
   refused.
+- A symmetric logarithmic (symlog) axis, as matplotlib's symlog scale draws
+  one, with labels such as -10, -1, 0, 1, 10, is read from its tick labels in
+  images, PDFs and SVGs, instead of being refused: its linear threshold is the
+  one, 1, 2 or 5 times a power of ten, that puts the most labels in line, and
+  the axis notice names it, as in symlog y-axis, linear within 1 of 0.
+  --metadata records it, as for --symlog. Labels that look so but are in line
+  on no such scale, as with another linscale, are still refused.
 
 ## 0.2.0 (2026-11-26)
 

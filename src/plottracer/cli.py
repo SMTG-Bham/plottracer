@@ -315,7 +315,9 @@ def _scales_error(arguments: argparse.Namespace) -> str | None:
         )
     axes = [axis for axis, _ in arguments.symlog]
     if axes and not arguments.points:
-        return "--symlog needs -p; plottracer cannot read symlog axes itself yet"
+        return (
+            "--symlog needs -p; plottracer finds symlog axes itself when reading them"
+        )
     if len(set(axes)) < len(axes):
         return "give --symlog once for each axis"
     if both := sorted(set(axes) & set(arguments.log)):
@@ -2140,14 +2142,31 @@ def _read_axes(
         The calibration, the position of each tick on its axis line, and the
         names of the x and y columns: the axis titles, or x and y.
     """
+    x_symlog, y_symlog = axes.calibration.symlog
     sides = [
-        ("x", axes.x_title, axes.x_ticks, axes.calibration.x_log, axes.x_offset),
-        ("y", axes.y_title, axes.y_ticks, axes.calibration.y_log, axes.y_offset),
+        (
+            "x",
+            axes.x_title,
+            axes.x_ticks,
+            axes.calibration.x_log,
+            axes.x_offset,
+            x_symlog,
+        ),
+        (
+            "y",
+            axes.y_title,
+            axes.y_ticks,
+            axes.calibration.y_log,
+            axes.y_offset,
+            y_symlog,
+        ),
     ]
     if right := axes.right:
         log = right.calibration.y_log
-        sides.append(("right y", right.y_title, right.y_ticks, log, right.y_offset))
-    for axis, title, ticks, log, offset in sides:
+        sides.append(
+            ("right y", right.y_title, right.y_ticks, log, right.y_offset, None)
+        )
+    for axis, title, ticks, log, offset, threshold in sides:
         values = ", ".join(
             dates.Day(value).iso()
             if axis == "x" and axes.x_dates
@@ -2157,8 +2176,10 @@ def _read_axes(
         marks = "ticks at"
         if axis == "x" and axes.x_categories:
             values, marks = ", ".join(axes.x_categories), "categories"
-        scale = "logarithmic " if log else ""
+        scale = "logarithmic " if log else "symlog " if threshold else ""
         titled = f' "{title}"' if title else ""
+        if threshold:
+            titled += f", linear within {threshold:g} of 0,"
         shifted = f", offset {offset:+g}" if offset else ""
         message = (
             f"{_prefix(name)}{scale}{axis}-axis{titled} with {marks} {values}{shifted}"

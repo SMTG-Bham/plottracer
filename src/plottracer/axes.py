@@ -10,14 +10,14 @@ import warnings
 from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import Any, NamedTuple
 
 import cv2
 import numpy as np
 import numpy.typing as npt
 
 from . import dates
-from .calibration import Calibration, Point, Tick
+from .calibration import Calibration, Point, Tick, to_symlog
 from .digitize import Colour, Image, ink_mask
 
 SMALL_IMAGE = 400
@@ -491,7 +491,7 @@ def _fit_read(image: Image, texts: list[_Text], ink: npt.NDArray[np.uint8]) -> A
     y_axis = _in_line(y_column, lambda t: t.y, "y", ink, height)
     if _right_of(y_column, x_row):
         return _fit_right(image, ink, texts, x_axis, y_axis)
-    (x_labels, x_values, x_log), (y_labels, y_values, y_log) = x_axis, y_axis
+    (x_labels, x_values, *_), (y_labels, y_values, *_) = x_axis, y_axis
     x_line, y_line = _axis_lines(ink > 0, x_labels, y_labels)
     x_pixels = np.array([label.x for label in x_labels])
     y_pixels = np.array([label.y for label in y_labels])
@@ -529,9 +529,7 @@ def _fit_read(image: Image, texts: list[_Text], ink: npt.NDArray[np.uint8]) -> A
         (float(pixel), value * y_scale + y_offset)
         for pixel, value in zip(y_pixels, y_values, strict=True)
     )
-    calibration = Calibration.from_ticks(
-        x_ticks, y_ticks, origin, x_log=x_log, y_log=y_log
-    )
+    calibration = _calibrated(x_ticks, y_ticks, origin, x_axis, y_axis)
     if y_line is None:
         end = max(label.right for label in x_labels)
     else:
@@ -554,7 +552,7 @@ def _fit_read(image: Image, texts: list[_Text], ink: npt.NDArray[np.uint8]) -> A
     x_ticks = tuple((pixel, value * x_factor) for pixel, value in x_ticks)
     y_ticks = tuple((pixel, value * y_factor) for pixel, value in y_ticks)
     axes = Axes(
-        Calibration.from_ticks(x_ticks, y_ticks, origin, x_log=x_log, y_log=y_log),
+        _calibrated(x_ticks, y_ticks, origin, x_axis, y_axis),
         x_ticks,
         y_ticks,
         x_title,
@@ -1525,13 +1523,28 @@ def _groups(texts: Sequence[_Text], key: Callable[[_Text], float]) -> list[list[
     return groups
 
 
+class _InLine(NamedTuple):
+    """Tick labels in line, as ``_in_line`` finds them.
+
+    ``labels`` are the labels, by position, ``values`` their values,
+    ``log`` whether the scale is logarithmic, and ``symlog`` its linear
+    threshold if it is symmetric logarithmic, in the units of the values,
+    or None.
+    """
+
+    labels: list[_Text]
+    values: list[float]
+    log: bool
+    symlog: float | None = None
+
+
 def _in_line(
     labels: Sequence[_Text],
     position: Callable[[_Text], float],
     name: str,
     ink: npt.NDArray[np.uint8] | None,
     height: float,
-) -> tuple[list[_Text], list[float], bool]:
+) -> _InLine:
     """Return the most tick labels whose values are in line with their positions.
 
     The values are taken on a linear scale and on a logarithmic one, and the
@@ -1543,11 +1556,13 @@ def _in_line(
     which labels have superscripts, or None if their texts show them, as
     those of a PDF do, and ``height`` is the usual height of a label.
     Labels that are all dates count at any steps, as months differ in
-    length.
+    length. On the x- or y-axis, named so, labels that are powers of ten
+    around 0, as ``_symlog_threshold`` finds them, may be in line on a
+    symmetric logarithmic scale, which wins if more of them are.
 
     Returns:
-        The labels in line, by position, their values, and whether the scale
-        is logarithmic.
+        The labels in line, by position, their values, whether the scale is
+        logarithmic, and its linear threshold if it is symmetric logarithmic.
     """
     units = Counter(_unit(_reading(label, height)) for label in labels)
     unit = units.most_common(1)[0][0] if units else ""
@@ -1573,6 +1588,18 @@ def _in_line(
         # uneven steps, as the years of data can be: linear, at those steps.
         log, linear = False, in_line
     best = logarithmic if log else linear
+    threshold = (
+        _symlog_threshold(pixels, values, tolerance) if name in {"x", "y"} else None
+    )
+    if threshold is not None:
+        symlog = _most_in_line(pixels, to_symlog(values, threshold), tolerance)
+        if np.count_nonzero(symlog) > np.count_nonzero(best):
+            return _InLine(
+                list(itertools.compress(labels, symlog)),
+                values[symlog].tolist(),
+                False,
+                threshold,
+            )
     if np.count_nonzero(best) < MIN_TICKS:
         msg = (
             f"only {np.count_nonzero(best)} of the {len(labels)} {name}-axis tick "
@@ -1582,7 +1609,106 @@ def _in_line(
         raise ValueError(msg)
     if name:
         _check_dropped(pixels, values, best, name, log=log)
-    return list(itertools.compress(labels, best)), values[best].tolist(), log
+    return _InLine(list(itertools.compress(labels, best)), values[best].tolist(), log)
+
+
+def _symlog_threshold(
+    pixels: npt.NDArray[np.float64], values: npt.NDArray[np.float64], tolerance: float
+) -> float | None:
+    """Return the linear threshold of a symmetric logarithmic axis, if it is one.
+
+    Its labels are powers of ten, of two exponents or more, around 0, with 0
+    or negative ones among them, as ``_powers_around_zero`` finds, and lie
+    on both sides of 0, as matplotlib labels a symlog axis for data of both
+    signs: a 0 below 1, 10 and 100 may be a stray label beside a
+    logarithmic axis, out of line by a tenth of a decade. The
+    threshold is the one, 1, 2 or 5 times a power of ten from a tenth of the
+    smallest label to the largest, as matplotlib's ``linthresh`` usually is,
+    that puts the most labels in line with their positions, within
+    ``tolerance`` pixels, the one fitting them most closely in a tie.
+
+    Returns:
+        The threshold, or None if the labels are no symlog axis's.
+    """
+    if not (_powers_around_zero(values) and (values < 0).any() and (values > 0).any()):
+        return None
+    sizes = np.abs(values[np.isfinite(values) & (values != 0)])
+    lowest, highest = np.log10(sizes.min()) - 1, np.log10(sizes.max())
+    candidates = [
+        factor * 10.0**power
+        for power in range(round(lowest), round(highest) + 1)
+        for factor in (1, 2, 5)
+    ]
+    best: tuple[int, float, float] = (0, 0.0, 0.0)
+    for threshold in candidates:
+        scaled = to_symlog(values, threshold)
+        kept = _most_in_line(pixels, scaled, tolerance)
+        fit = np.polynomial.polynomial.Polynomial.fit(scaled[kept], pixels[kept], 1)
+        misfit = float(np.abs(fit(scaled[kept]) - pixels[kept]).max())
+        best = max(best, (int(np.count_nonzero(kept)), -misfit, threshold))
+    return best[2]
+
+
+def _powers_around_zero(values: npt.NDArray[np.float64]) -> bool:
+    """Return whether tick values are those of a symmetric logarithmic axis.
+
+    They are if those read are all powers of ten, of ``_MISREAD_LABELS``
+    exponents or more, with 0 or negative ones among them.
+    """
+    finite = values[np.isfinite(values)]
+    nonzero = finite[finite != 0]
+    exponents = np.log10(np.abs(nonzero))
+    return bool(
+        np.allclose(exponents, np.round(exponents))
+        and len(set(np.round(exponents))) >= _MISREAD_LABELS
+        and ((nonzero < 0).any() or (finite == 0).any())
+    )
+
+
+def _calibrated(
+    x_ticks: Sequence[Tick],
+    y_ticks: Sequence[Tick],
+    origin: Point,
+    x_read: _InLine,
+    y_read: _InLine,
+) -> Calibration:
+    """Fit a calibration to each axis's ticks, on the scale its labels are read on.
+
+    ``x_read`` and ``y_read`` are the axes' tick labels, as ``_in_line``
+    reads them, which say whether each axis is logarithmic or symmetric
+    logarithmic, and ``origin`` is the pixel position where the axes cross.
+    """
+    symlog = (_threshold(x_read, x_ticks), _threshold(y_read, y_ticks))
+    x_scaled, y_scaled = (
+        ticks
+        if threshold is None
+        else tuple(
+            (pixel, float(to_symlog(value, threshold))) for pixel, value in ticks
+        )
+        for ticks, threshold in zip((x_ticks, y_ticks), symlog, strict=True)
+    )
+    fit = Calibration.from_ticks(
+        x_scaled, y_scaled, origin, x_log=x_read.log, y_log=y_read.log
+    )
+    return replace(fit, symlog=symlog)
+
+
+def _threshold(read: _InLine, ticks: Sequence[Tick]) -> float | None:
+    """Return the linear threshold of a symlog axis in the units of its ticks.
+
+    ``read`` holds the axis's tick labels, as ``_in_line`` reads them, and
+    ``ticks`` their ticks, whose values are the labels' times a scale
+    factor, such as one printed beside the axis or in its title. The
+    threshold is None if the axis is not symmetric logarithmic.
+    """
+    if read.symlog is None:
+        return None
+    value, tick = next(
+        (value, tick)
+        for value, (_, tick) in zip(read.values, ticks, strict=True)
+        if value
+    )
+    return read.symlog * tick / value
 
 
 class MisreadError(ValueError):
@@ -1601,9 +1727,10 @@ def _check_dropped(
 
     Labels are left out of an axis when they are not in line with the most
     that are, and most such are stray numbers. But labels that are all
-    powers of ten, of two exponents or more, around 0, with 0 or negative
-    ones among them, and two or more left out, are those of a symmetric
-    logarithmic (symlog) axis. And on a linear axis, ``_MISREAD_LABELS`` or
+    powers of ten around 0, as ``_powers_around_zero`` finds them, with two
+    or more left out, are those of a symmetric logarithmic (symlog) axis
+    that ``_symlog_threshold`` could not put in line, such as one drawn with
+    another linscale. And on a linear axis, ``_MISREAD_LABELS`` or
     more left out that would be in line with the others if their signs were
     turned show that minus signs were lost, as in a PDF whose font draws
     them as shapes, or that tick marks were read as minus signs. Either way
@@ -1613,19 +1740,13 @@ def _check_dropped(
         MisreadError: Naming the labels, and what they show.
     """
     dropped = ~kept & np.isfinite(values)
-    nonzero = values[np.isfinite(values) & (values != 0)]
-    exponents = np.log10(np.abs(nonzero))
-    if (
-        np.count_nonzero(dropped) >= _MISREAD_LABELS
-        and np.allclose(exponents, np.round(exponents))
-        and len(set(np.round(exponents))) >= _MISREAD_LABELS
-        and ((nonzero < 0).any() or (values == 0).any())
-    ):
+    if np.count_nonzero(dropped) >= _MISREAD_LABELS and _powers_around_zero(values):
         msg = (
             f"the {name}-axis tick labels {_shown(values[dropped])} are powers of "
-            "ten around 0, as on a symmetric logarithmic (symlog) axis, which "
-            "plottracer cannot read yet; give its reference points with -p, and "
-            "--symlog with its linear threshold"
+            "ten around 0, as on a symmetric logarithmic (symlog) axis, but are "
+            "not in line on one with a linear threshold of 1, 2 or 5 times a "
+            "power of ten, and a linscale of 1; give its reference points with "
+            "-p, and --symlog with its linear threshold"
         )
         raise MisreadError(msg)
     if log:
@@ -1940,7 +2061,7 @@ def _right_column(
     calibration: Calibration,
     ink: npt.NDArray[np.uint8] | None,
     height: float,
-) -> tuple[list[_Text], list[float], bool] | None:
+) -> _InLine | None:
     """Return the tick labels of a second y-axis, on the right, if there is one.
 
     Its tick labels are a column of numbers starting within ``span``,
@@ -1968,7 +2089,7 @@ def _right_column(
         if len(candidate) < MIN_TICKS:
             continue
         try:
-            labels, values, log = _in_line(
+            labels, values, log, _ = _in_line(
                 candidate, lambda t: t.y, "right y", ink, height
             )
         except MisreadError:
@@ -1991,7 +2112,7 @@ def _right_column(
     left = calibration.to_data(heights)[:, 1]
     if np.allclose(left, values, atol=_TICK_TOLERANCE * np.ptp(values)):
         return None
-    return labels, values, log
+    return _InLine(labels, values, log)
 
 
 def _contrast(image: Image) -> npt.NDArray[np.uint8]:
@@ -2061,7 +2182,7 @@ class _YAxis:
 def _right_axes(
     image: Image,
     ink: npt.NDArray[np.uint8],
-    column: tuple[list[_Text], list[float], bool],
+    column: _InLine,
     words: Sequence[_Text],
     axes: Axes,
 ) -> Axes:
@@ -2079,14 +2200,14 @@ def _right_axes(
         right.ticks,
         (right.line, bottom),
         x_log=axes.calibration.x_log,
-        y_log=column[2],
+        y_log=column.log,
     )
     return Axes(
         calibration,
         axes.x_ticks,
         right.ticks,
         axes.x_title,
-        right.title or _unit_title(column[0], "y2"),
+        right.title or _unit_title(column.labels, "y2"),
         axes.x_offset,
         right.offset,
         y_colour=right.colour,
@@ -2096,7 +2217,7 @@ def _right_axes(
 def _right_y(
     image: Image,
     ink: npt.NDArray[np.uint8],
-    column: tuple[list[_Text], list[float], bool],
+    column: _InLine,
     words: Sequence[_Text],
     frame: Point,
 ) -> _YAxis:
@@ -2113,7 +2234,7 @@ def _right_y(
     text right of its labels, as ``_right_title`` reads it. Its colour is
     found as the left y-axis's is.
     """
-    labels, values, _ = column
+    labels, values = column.labels, column.values
     last, bottom = frame
     height = float(np.median([label.top - label.bottom for label in labels]))
     pixels = np.array([label.y for label in labels])
@@ -2146,8 +2267,8 @@ def _fit_right(
     image: Image,
     ink: npt.NDArray[np.uint8],
     texts: Sequence[_Text],
-    x_axis: tuple[list[_Text], list[float], bool],
-    y_axis: tuple[list[_Text], list[float], bool],
+    x_axis: _InLine,
+    y_axis: _InLine,
 ) -> Axes:
     """Fit the axes of a plot whose y-axis tick labels lie right of it.
 
@@ -2164,8 +2285,8 @@ def _fit_right(
     Raises:
         _NoTicksError: If the labels do not lie there, so are no y-axis's.
     """
-    x_labels, x_values, x_log = x_axis
-    y_labels = y_axis[0]
+    x_labels, x_values, *_ = x_axis
+    y_labels = y_axis.labels
     height = float(np.median([label.top - label.bottom for label in y_labels]))
     _, line = _axis_lines(ink > 0, x_labels, y_labels)  # the x-axis line
     x_pixels = np.array([label.x for label in x_labels])
@@ -2201,13 +2322,11 @@ def _fit_right(
         for pixel, value in zip(x_pixels, x_values, strict=True)
     )
     return Axes(
-        Calibration.from_ticks(
-            x_ticks, right.ticks, origin, x_log=x_log, y_log=y_axis[2]
-        ),
+        _calibrated(x_ticks, right.ticks, origin, x_axis, y_axis),
         x_ticks,
         right.ticks,
         x_title,
-        right.title or _unit_title(y_axis[0], "y"),
+        right.title or _unit_title(y_axis.labels, "y"),
         x_offset * x_factor,
         right.offset,
         y_colour=right.colour,
