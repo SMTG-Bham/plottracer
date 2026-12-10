@@ -306,6 +306,8 @@
   categories, in an image or a drawing, if no row of numbers is found for it,
   and the CSV gives each curve at each category, by name (#54). The benchmark
   scores such charts by name.
+- Tick labels read twice at one place, as OCR may read one, no longer stop the
+  reading with a division by zero (#52).
 
 ## 0.2.0 (2026-11-26)
 

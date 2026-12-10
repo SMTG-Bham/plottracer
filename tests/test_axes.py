@@ -17,6 +17,7 @@ from plottracer.axes import (
     _PLAIN,
     _categorised,
     _engine,
+    _evenly_stepped,
     _factor,
     _in_line,
     _in_line_along,
@@ -2272,3 +2273,13 @@ def test_reads_the_highest_evenly_spaced_row_of_words_as_categories() -> None:
 
     assert _categorised([*numbers, *legend]) == ([*numbers, *legend], ())
     assert _categorised(categories) == (categories, ())  # no numbers, no y-axis
+
+
+def test_takes_even_steps_beside_a_label_read_twice() -> None:
+    """Two labels at one place, as OCR may read one twice, set no step."""
+    pixels = np.array([10.0, 50.0, 50.0, 90.0, 130.0])
+    values = np.array([0.0, 1.0, 1.0, 2.0, 3.0])
+    in_line = np.ones(len(pixels), dtype=np.bool_)
+    assert _evenly_stepped(pixels, values, in_line).all()
+    alone = np.array([True, True, False, False, False])
+    assert not _evenly_stepped(np.array([5.0, 5.0, 9, 9, 9]), values, alone).any()

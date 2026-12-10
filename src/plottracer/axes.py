@@ -1839,15 +1839,21 @@ def _evenly_stepped(
     number of ticks between them, counted in the shortest spacing of the
     labels in line. A value takes the steps if it lies within
     ``_STEP_TOLERANCE`` of a step from the first value of the pair. The steps
-    that the most values take win, the longest in a tie.
+    that the most values take win, the longest in a tie. Two labels at one
+    place, as OCR may read one twice, or of one value, set no step.
     """
     indices = np.flatnonzero(in_line)
-    spacing = float(np.diff(pixels[indices]).min())
+    gaps = np.diff(pixels[indices])
     best = np.zeros_like(in_line)
+    if not np.any(gaps > 0):
+        return best
+    spacing = float(gaps[gaps > 0].min())
     longest = 0.0
     for first, second in itertools.combinations(indices, 2):
-        ticks = max(round(float(pixels[second] - pixels[first]) / spacing), 1)
-        step = float(abs(values[second] - values[first])) / ticks
+        ticks = round(float(pixels[second] - pixels[first]) / spacing)
+        step = float(abs(values[second] - values[first])) / max(ticks, 1)
+        if not ticks or not step:
+            continue
         steps = (values - values[first]) / step
         taken = in_line & (np.abs(steps - np.round(steps)) <= _STEP_TOLERANCE)
         if (np.count_nonzero(taken), step) > (np.count_nonzero(best), longest):
