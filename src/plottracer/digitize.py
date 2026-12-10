@@ -117,7 +117,7 @@ _FRAME_SIDE = 0.05  # frame lines span this fraction of the plot's shorter side
 _FRAME_CONTRAST = 32  # its lines differ from the background by this much or more
 _FRAME_LINED = 0.75  # its sides run along this fraction of its height or more
 _GREY_SPREAD = 8  # a pixel's levels this far apart or less are grey
-_GREY_SHARE = 0.005  # a greyscale image has this fraction of other pixels at most
+_GREY_SHARE = 0.005  # a greyscale image has this fraction of coloured ink at most
 _KEY_REACH = 20  # a legend key's marker lies within this many pixels of its position
 _KEY_WIDE = 1.5  # a key this many times as wide as tall may have a line through it
 _KEY_LINE = 3  # the line runs on this many pixels or more beyond the key's marker
@@ -297,10 +297,16 @@ def _greyscale(image: Image) -> bool:
     """Return whether an image has no colour, as greyscale and photocopied ones have.
 
     Its red, green and blue levels lie within ``_GREY_SPREAD`` of each other
-    in all but ``_GREY_SHARE`` of its pixels.
+    in all but ``_GREY_SHARE`` of its ink: the pixels that differ from the
+    background, its median colour, by ``_CONTRAST`` or more in some
+    channel. Counted among all its pixels, the colour of a few markers on a
+    large white page would be too little to show.
     """
-    spread = np.ptp(image.astype(np.int16), axis=2)
-    return bool(np.mean(spread > _GREY_SPREAD) <= _GREY_SHARE)
+    levels = image.astype(np.int16)
+    background = np.median(levels.reshape(-1, 3), axis=0)
+    ink = np.abs(levels - background).max(axis=2) >= _CONTRAST
+    spread = np.ptp(levels[ink], axis=1)
+    return bool(np.count_nonzero(spread > _GREY_SPREAD) <= _GREY_SHARE * len(spread))
 
 
 def remove_grid(image: Image) -> Image:

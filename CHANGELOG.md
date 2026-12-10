@@ -319,6 +319,10 @@
   is sized from the round pieces of its colour in the plot alone, so a marker
   that an axis cuts in half no longer keeps it from being sized by a whole
   one.
+- A colour image with little ink on a large white page, such as a few markers,
+  is no longer reported as greyscale: the share of coloured pixels is taken
+  among its ink, not among all its pixels. Every PlotQA chart was reported as
+  greyscale.
 
 ## 0.2.0 (2026-11-26)
 

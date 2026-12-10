@@ -32,7 +32,15 @@ from plottracer import (
     trace_curves,
     trace_series,
 )
-from plottracer.digitize import _classify, _depth, _hued, _Key, _sized, _spread_markers
+from plottracer.digitize import (
+    _classify,
+    _depth,
+    _greyscale,
+    _hued,
+    _Key,
+    _sized,
+    _spread_markers,
+)
 
 type Function = Callable[[npt.NDArray[np.float64]], npt.NDArray[np.float64]]
 
@@ -1655,3 +1663,15 @@ def test_keeps_ink_of_a_colour_apart_from_grey_text(
     assert kept.tolist() == [[1, 1, 0, 0]]
     grey = np.array([-187, -187, -187], dtype=np.float64)
     assert _hued(pixels, grey, levels).tolist() == [[0, 0, 1, 1]]  # grey is grey
+
+
+@pytest.mark.parametrize(("colour", "greyscale"), [(PINK, False), ((96, 96, 96), True)])
+def test_tells_a_greyscale_image_by_its_ink(
+    colour: tuple[int, int, int], greyscale: bool
+) -> None:
+    """A few coloured markers on a white page are colour, though most is white."""
+    image = np.full((300, 1000, 3), 255, dtype=np.uint8)
+    image[_discs([(100, 100), (500, 200)], 4)] = colour
+    image[280, :] = 0  # an axis line
+
+    assert _greyscale(image) is greyscale
