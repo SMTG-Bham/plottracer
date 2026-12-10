@@ -5,7 +5,7 @@ import itertools
 import math
 import os
 import warnings
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -102,6 +102,7 @@ _LONE_SHARE = 0.5  # markers alone hold this fraction of their colour's pixels o
 _EVEN = 0.15  # blobs this fraction or less from their usual spacing are evenly spaced
 _EVEN_SHARE = 0.75  # and the dashes or dots of a line this fraction of them, or more
 _MARKER_SPREAD = 0.5  # markers too few to span the plot reach across this much of it
+_BLOCK = 1 << 18  # pixels worked on at a time, to bound the memory each takes
 _COVERED = 0.9  # markers alone cover this fraction of their colour's pixels or more
 _THIN = 0.25  # this share of a curve's runs, or more, are no taller than its line
 _FRAME_SIDE = 0.05  # frame lines span this fraction of the plot's shorter side
@@ -1902,8 +1903,12 @@ def _palette(plot: Image) -> npt.NDArray[np.float64]:
     colours are ranked by how many pixels show them, most first.
     """
     colours = _common_colours(plot)
-    pixels = plot.reshape(-1, 3).astype(np.float64)
-    nearest = np.linalg.norm(pixels[:, np.newaxis] - colours, axis=2).argmin(axis=1)
+    nearest = _by_rows(
+        plot,
+        lambda block: np.linalg.norm(
+            block[..., np.newaxis, :].astype(np.float64) - colours, axis=-1
+        ).argmin(axis=-1),
+    ).reshape(-1)
     counts = np.bincount(nearest, minlength=len(colours))
     top = nearest[: plot.shape[1]]
     edge = int(np.bincount(top).argmax())
@@ -2027,7 +2032,11 @@ def _faint_inks(
     background = colours[0]
     inks, strengths = _inks(colours - background)
     alike = math.cos(math.radians(_MIXED))
-    claimed = (labels > 0) & (np.sum(directions * inks[labels], axis=-1) >= alike)
+    # A pixel is claimed by its colour if it lies along that colour's ink.
+    claimed = np.zeros(labels.shape, dtype=np.bool_)
+    for index in range(1, len(colours)):
+        own = labels == index
+        claimed[own] = directions[own] @ inks[index] >= alike
     free = ~claimed & (groups >= 0)
     # Each ink: its strength, its pixels and its colour, or None for a colour's.
     found: list[
@@ -2410,6 +2419,32 @@ def _cluster(
 
 def _classify(plot: Image, colours: npt.NDArray[np.float64]) -> npt.NDArray[np.intp]:
     """Label each pixel with the index of the colour it shows.
+
+    The pixels are labelled a block of rows at a time, as ``_by_rows``
+    takes them, each as ``_classify_block`` labels them.
+    """
+    return _by_rows(plot, lambda block: _classify_block(block, colours))
+
+
+def _by_rows(
+    image: Image, work: Callable[[Image], npt.NDArray[np.intp]]
+) -> npt.NDArray[np.intp]:
+    """Return per-pixel work on an image, done on blocks of rows and joined.
+
+    Each block holds ``_BLOCK`` pixels or a row, whichever is more, so the
+    arrays the work makes for each pixel and colour stay small however large
+    the image is.
+    """
+    rows = max(1, _BLOCK // max(1, image.shape[1]))
+    return np.concatenate(
+        [work(image[top : top + rows]) for top in range(0, max(1, len(image)), rows)]
+    )
+
+
+def _classify_block(
+    plot: Image, colours: npt.NDArray[np.float64]
+) -> npt.NDArray[np.intp]:
+    """Label each pixel of an image, or part of one, with the colour it shows.
 
     Each pixel is compared with every blend of the background,
     ``colours[0]``, and another colour, at the coverage that fits it best.

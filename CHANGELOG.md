@@ -249,6 +249,10 @@
 - `-p` and `-p2` take an ISO 8601 date, such as `2020-01-31`, as a reference
   point's x, and the CSV then gives x as dates (#69). The axis labels are not
   yet read as dates.
+- Tracing takes much less memory: a 9.2-megapixel image peaks at 0.75 GB
+  rather than 1.84 GB, as colours are matched a block of rows at a time (#65).
+  The CLI now refuses an image only if it would take more than about 80 bytes
+  per pixel of the memory available, rather than 200.
 
 ## 0.2.0 (2026-11-26)
 

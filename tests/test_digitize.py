@@ -19,6 +19,7 @@ from plottracer import (
     Image,
     Point,
     Series,
+    digitize,
     find_colours,
     find_error_bars,
     find_marker_error_bars,
@@ -31,6 +32,7 @@ from plottracer import (
     trace_curves,
     trace_series,
 )
+from plottracer.digitize import _classify
 
 type Function = Callable[[npt.NDArray[np.float64]], npt.NDArray[np.float64]]
 
@@ -1542,3 +1544,15 @@ def test_load_image_rejects_blank_images(
     cv2.imwrite(str(path), np.full((10, 20, 3), colour, dtype=np.uint8))
     with pytest.raises(ValueError, match="single colour"):
         load_image(path)
+
+
+def test_classifies_large_images_by_blocks_of_rows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The labels are the same however many rows a block holds (#65)."""
+    image = load_image(EXAMPLES / "series.png")
+    colours = np.array([[255, 255, 255], [31, 119, 180], [255, 127, 14]], float)
+    whole = _classify(image, colours)
+    monkeypatch.setattr(digitize, "_BLOCK", 1000)  # a few rows a block
+    np.testing.assert_array_equal(_classify(image, colours), whole)
+    assert len(np.unique(whole)) == 3

@@ -81,8 +81,8 @@ A scan turned by a few degrees is levelled before tracing. A figure with
 multiple panels or an inset can be read in one piece when plottracer reads
 the axes. See [Turned images](#turned-images) and [Several panels](#several-panels).
 
-Reading an image takes about 200 bytes of memory per pixel at its peak, so
-a page scanned at 600 dpi (35 megapixels) takes about 7 GB. On Linux, the
+Reading an image takes at most about 80 bytes of memory per pixel at its
+peak, so a page scanned at 600 dpi (35 megapixels) takes about 3 GB. On Linux, the
 CLI refuses an image that would take more than the memory available, with a
 message, rather than being killed when memory runs out: crop such a scan to
 the plot, or scale it down.
