@@ -378,8 +378,8 @@
   0.822 with marker hints, from 0.813.
 - In markers mode, a marker centred just outside the plot area's left or
   bottom edge, as at a first category given as a reference point with -l, is
-  found from the little of it inside, as high as a disc's chord there, rather
-  than only from a piece as high as a whole marker (#112).
+  found from the little of it inside, at least as high as a disc's chord
+  there, rather than only from a piece as high as a whole marker (#112).
 
 ## 0.2.0 (2026-11-26)
 

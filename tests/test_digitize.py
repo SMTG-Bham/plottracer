@@ -1744,6 +1744,7 @@ def test_gathers_keys_of_one_colour_within_their_spread(
     assert indices == [0, colours - 1]
 
 
+@pytest.mark.parametrize("square", [False, True])
 @pytest.mark.parametrize(
     ("centre", "found"),
     [
@@ -1757,10 +1758,12 @@ def test_gathers_keys_of_one_colour_within_their_spread(
     ],
 )
 def test_finds_markers_that_the_plot_area_edge_cuts(
-    centre: tuple[int, int], *, found: bool
+    centre: tuple[int, int], *, found: bool, square: bool
 ) -> None:
+    """A square marker shows its whole side at the edge, and a disc less."""
     rows, columns = np.mgrid[:40, :40]
-    disc = (columns - centre[0]) ** 2 + (rows - centre[1]) ** 2 <= 6.5**2
+    across, down = np.abs(columns - centre[0]), np.abs(rows - centre[1])
+    disc = np.maximum(across, down) <= 6 if square else across**2 + down**2 <= 6.5**2
     line = np.zeros_like(disc)
     line[5:7, :8] = True  # a line of the colour, out from the left edge
 

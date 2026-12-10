@@ -1298,10 +1298,10 @@ def _cut_markers(
     It is a blob of the colour's pixels that no marker found covers, which
     touches the left edge, as high as a marker is, ``size``, within
     ``_ALIKE_BLOBS``, or the bottom, as wide, and no further across than a
-    marker. Its centre is half a marker from its far side. A marker centred
-    outside the edge shows less of its height there, as a disc's chord
-    shortens away from its middle, so a blob reaching less than half a
-    marker across need only be as high as that chord.
+    marker. Its centre is half a marker from its far side. A round marker
+    centred outside the edge shows less of its height there, as a disc's
+    chord shortens away from its middle, so a blob reaching less than half
+    a marker across need only be as high as that chord, as ``_cut`` checks.
 
     Returns:
         The blobs' pixels, and the column and row of each one's centre.
@@ -1314,14 +1314,28 @@ def _cut_markers(
     centres = []
     for label in range(1, count):
         left, top, wide, tall = (int(edge) for edge in stats[label, :4])
-        if left == 0 and _alike(tall, _chord(wide, size)) and wide <= size:
+        if left == 0 and _cut(tall, wide, size):
             centres.append((left + wide - size / 2 - 0.5, top + tall / 2 - 0.5))
-        elif top + tall == height and _alike(wide, _chord(tall, size)) and tall <= size:
+        elif top + tall == height and _cut(wide, tall, size):
             centres.append((left + wide / 2 - 0.5, top + size / 2 - 0.5))
         else:
             continue
         cut |= blobs == label
     return cut, np.array(centres, dtype=np.float64).reshape(-1, 2)
+
+
+def _cut(along: float, depth: float, size: float) -> bool:
+    """Return whether a blob could be a marker ``size`` across cut by an edge.
+
+    The blob runs ``along`` the edge and ``depth`` in from it, at most a
+    marker, and along it as far as a marker, within ``_ALIKE_BLOBS``, or
+    less, down to the chord of a disc as far in, as ``_chord`` measures it,
+    as a square marker shows its whole side and a round one less.
+    """
+    return (
+        depth <= size
+        and _chord(depth, size) / _ALIKE_BLOBS <= along <= size * _ALIKE_BLOBS
+    )
 
 
 def _chord(depth: float, size: float) -> float:
@@ -1331,11 +1345,6 @@ def _chord(depth: float, size: float) -> float:
     the disc's width otherwise.
     """
     return 2 * math.sqrt(depth * (size - depth)) if 2 * depth < size else size
-
-
-def _alike(value: float, size: float) -> bool:
-    """Return whether a length is within ``_ALIKE_BLOBS`` of a marker's size."""
-    return size / _ALIKE_BLOBS <= value <= size * _ALIKE_BLOBS
 
 
 def _clear(
