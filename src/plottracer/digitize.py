@@ -2384,8 +2384,10 @@ def _draws_grid(in_colour: npt.NDArray[np.bool_]) -> bool:
     ``_LINE_GAP`` pixels, where curves drawn over them break them or they
     are dashed. One solid line alone, the colour covering ``_SOLID`` of it
     or more, is not a grid but a series that runs level, or a reference
-    line, which ``references`` finds; one dashed line is drawn as a grid
-    line or a threshold is.
+    line, which ``references`` finds, unless it lies within ``AXIS_MARGIN``
+    pixels of the plot area's edge, as the grid line at the lowest tick
+    does once the others are painted out; one dashed line is drawn as a
+    grid line or a threshold is.
     """
     height, width = in_colour.shape
     mask = in_colour.astype(np.uint8)
@@ -2406,7 +2408,14 @@ def _draws_grid(in_colour: npt.NDArray[np.bool_]) -> bool:
     on_lines = np.count_nonzero(in_colour & (lined > 0))
     count = sum(cv2.connectedComponents(line)[0] - 1 for line in lines)
     solid = on_lines >= _SOLID * np.count_nonzero(lined)
-    return bool(not (count == 1 and solid) and 2 * on_lines > np.count_nonzero(mask))
+    rows = np.flatnonzero(lines[0].any(axis=1))
+    columns = np.flatnonzero(lines[1].any(axis=0))
+    edge = any(
+        at.size > 0 and (at[0] < AXIS_MARGIN or at[-1] >= extent - AXIS_MARGIN)
+        for at, extent in ((rows, height), (columns, width))
+    )
+    level = count == 1 and solid and not edge
+    return bool(not level and 2 * on_lines > np.count_nonzero(mask))
 
 
 def _common_colours(plot: Image) -> npt.NDArray[np.float64]:

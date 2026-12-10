@@ -36,6 +36,7 @@ from plottracer import (
 from plottracer.digitize import (
     _classify,
     _depth,
+    _draws_grid,
     _greyscale,
     _hued,
     _Key,
@@ -572,6 +573,26 @@ def test_find_colours_takes_a_lone_level_line_for_a_curve(dash: int) -> None:
         cv2.line(image, (column, row), (column + dash, row), ORANGE, 2)
 
     assert find_colours(image, 1, calibration.origin) == [ORANGE]
+
+
+@pytest.mark.parametrize(
+    ("row", "column", "grid"),
+    [(100, None, False), (198, None, True), (1, None, True), (None, 398, True)],
+)
+def test_takes_a_lone_solid_line_at_the_edge_for_a_grid_line(
+    row: int | None, column: int | None, *, grid: bool
+) -> None:
+    """The grid line at the lowest tick may be all that is left of a grid (#55).
+
+    One solid line alone within the plot area is a level series.
+    """
+    mask = np.zeros((HEIGHT, WIDTH), dtype=bool)
+    if row is not None:
+        mask[row, 5:-5] = True
+    else:
+        mask[5:-5, column] = True
+
+    assert _draws_grid(mask) is grid
 
 
 def test_find_colours_says_what_it_found_and_what_it_left_out() -> None:

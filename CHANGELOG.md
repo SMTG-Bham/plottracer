@@ -366,7 +366,8 @@
 - A colour drawn in one solid line across the plot, rather than in two or
   more or a dashed one, is no longer left out as a grid's, so a series that
   runs perfectly level is found when -n asks for it, as it is when nearly
-  level (#55).
+  level. One at the edge of the plot area is still a grid's, as the grid
+  line at the lowest tick is (#55).
 - The benchmark is measured again at 5ffead9: PlotQA dot-line charts score
   0.682 automatically, from 0.499, and 0.813 with marker hints, from 0.758,
   and all 202 charts 0.652, from 0.557.
