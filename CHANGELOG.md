@@ -334,6 +334,20 @@
   the axis notice names it, as in symlog y-axis, linear within 1 of 0.
   --metadata records it, as for --symlog. Labels that look so but are in line
   on no such scale, as with another linscale, are still refused.
+- A row of years at even steps across the plot but uneven steps in years, such
+  as 2003, 2004, 2006 and 2012, as PlotQA draws them, is read as categories,
+  instead of being refused or read from the three that are in line. A dash
+  that OCR reads before a year written up or down, from its tick mark, is left
+  out.
+- Thin grey tick labels, which Otsu's method splits into pieces, are no longer
+  taken for labels that OCR lost characters of: their pieces are counted in
+  ink that keeps light colours.
+- Legend keys of one colour, drawn with different markers in a JPEG, whose
+  noise spreads their colours several degrees apart, are still taken for one
+  colour: keys merge within the larger of 5 degrees and the spread of their
+  own pixels' colours, at most 10 degrees. A key whose colour has only two
+  pieces in the plot, unlike in size, is no longer scaled to nothing, which
+  failed with an OpenCV error.
 
 ## 0.2.0 (2026-11-26)
 

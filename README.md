@@ -191,6 +191,15 @@ x-axis's too few tick labels do, words below them, such as a legend's, are
 not taken for categories. Labels written at a slant, or on two lines, are
 not read as categories yet.
 
+Years can be categories too, as on a chart of the years data were gathered
+in: a row of years from 1800 to 2099, rising, at even steps across the plot
+but uneven steps in years, such as 2003, 2004, 2006 and 2012, is read as
+categories, as a time axis would space them by their values. One year off
+the even steps of the others, such as 1990 before 1992, 1993 and 1994,
+cannot be told from a misread year on a time axis, such as 2008 for 2005
+between 2000 and 2010, so such a row is read as a time axis without it, as
+before; two or more must be off the steps.
+
 ### 3. Digitize
 
 ```bash

@@ -11,11 +11,13 @@ from types import SimpleNamespace
 import cv2
 import numpy as np
 import pytest
+from matplotlib.figure import Figure
 
 from plottracer import Axes, Image, axes, load_image, read_axes
 from plottracer.axes import (
     _PLAIN,
     _categorised,
+    _contrast,
     _engine,
     _evenly_stepped,
     _factor,
@@ -33,6 +35,8 @@ from plottracer.axes import (
     _Text,
     _unit,
     _values,
+    _whole,
+    _years_apart,
 )
 
 EXAMPLES = Path(__file__).parents[1] / "examples"
@@ -2284,3 +2288,55 @@ def test_takes_even_steps_beside_a_label_read_twice() -> None:
     assert _evenly_stepped(pixels, values, in_line).all()
     alone = np.array([True, True, False, False, False])
     assert not _evenly_stepped(np.array([5.0, 5.0, 9, 9, 9]), values, alone).any()
+
+
+def test_reads_years_at_even_spacing_but_uneven_steps_as_categories() -> None:
+    """A dash before a year is a tick mark read into its label."""
+    numbers = [_word(f"{value}", 20, 60 + 40 * value) for value in range(3)]
+
+    def row(years: Sequence[str]) -> list[_Text]:
+        return [*numbers, *(_word(y, 80 + 100 * n, 40) for n, y in enumerate(years))]
+
+    named, names = _years_apart(row(["1996", "-2002", "2005", "2012"]))
+
+    assert names == ("1996", "2002", "2005", "2012")
+    assert [text.text for text in named if text.category] == ["0", "1", "2", "3"]
+    # Three years, two of them in line, cannot be a time axis's.
+    assert _years_apart(row(["2001", "2003", "2004"]))[1] == ("2001", "2003", "2004")
+    for years in (
+        ["2000", "2005", "2010", "2015"],  # at even steps: a time axis
+        ["1990", "1995", "2000", "2008", "2010"],  # with 2005 misread as 2008
+        ["1990", "1992", "1993", "1994"],  # so one year off the steps may be
+        ["1000", "1250", "1500", "1758", "2000"],  # no years, and one misread
+        ["0", "5", "12", "20"],
+        ["2004", "2000", "2008"],  # falling, as OCR misreads
+    ):
+        texts = row(years)
+        assert _years_apart(texts) == (texts, ())
+    spaced = [_word(y, 4 * (int(y) - 1900), 40) for y in ("1996", "2002", "2012")]
+    assert _years_apart([*numbers, *spaced])[1] == ()  # spaced by their values
+    assert _years_apart(numbers) == (numbers, ())  # no row
+
+
+@pytest.mark.parametrize("colour", ["#000000", "#808080"])
+def test_still_refuses_labels_whose_decimal_points_were_lost(
+    colour: str, tmp_path: Path
+) -> None:
+    """Light ink, which keeps grey digits whole, still shows a lost point (#52)."""
+    figure = Figure(figsize=(4, 3), dpi=100)
+    axes = figure.subplots()
+    axes.plot([0, 1], [0, 2.5])
+    axes.set_yticks([0.5, 1.0, 1.5, 2.0, 2.5])
+    axes.tick_params(labelsize=10, labelcolor=colour)
+    path = tmp_path / "points.png"
+    figure.savefig(path)
+    image = load_image(path)
+    labels = [text for text in _read_text(image) if "." in text.text]
+    assert len(labels) >= 3
+
+    assert _whole(labels, _contrast(image), "y") == labels
+    lost = [
+        dataclasses.replace(text, text=text.text.replace(".", "")) for text in labels
+    ]
+    with pytest.raises(ValueError, match="OCR lost characters"):
+        _whole(lost, _contrast(image), "y")

@@ -3997,3 +3997,59 @@ def test_sizes_a_key_by_its_one_whole_marker(
     rows = list(csv.DictReader(captured.out.splitlines()))
     ys = sorted(round(float(row["y"])) for row in rows)
     assert ys == [70, 80, 82, 92]
+
+
+@pytest.mark.parametrize("rotation", [0, -90])
+def test_reads_thin_grey_tick_labels(
+    rotation: float, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Otsu's method splits thin grey digits, as PlotQA draws them (#52).
+
+    Their pieces were taken for more characters than OCR read, as if it had
+    lost a decimal point.
+    """
+    figure = Figure(figsize=(9, 6.5), dpi=100)
+    axes = figure.subplots()
+    x = np.arange(2007, 2011)
+    axes.plot(x, [6.4, 6.9, 10.8, 11.0], "o", color="#ffa500", ms=9)
+    axes.set_xticks(x)
+    axes.tick_params(labelcolor="#808080")
+    axes.tick_params(axis="x", labelrotation=rotation)
+    axes.set_ylim(0, 50)
+    path = tmp_path / "grey.png"
+    figure.savefig(path)
+
+    assert main([str(path)]) == 0
+    captured = capsys.readouterr()
+    assert "x-axis with ticks at 2007, 2008" in captured.err
+    rows = np.array(list(csv.reader(captured.out.splitlines()))[1:], dtype=float)
+    np.testing.assert_allclose(rows[:, 1], [6.4, 6.9, 10.8, 11.0], atol=0.2)
+
+
+@pytest.mark.parametrize(
+    "years",
+    [["2003", "2004", "2006", "2012"], ["1996", "2002", "2005", "2008", "2012"]],
+)
+def test_reads_years_at_even_spacing_as_categories(
+    years: list[str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """PlotQA spaces the years of its data evenly, whatever their steps (#52).
+
+    Three of 1996, 2002, 2005, 2008 and 2012 are in line, and were read as
+    a linear axis without the others.
+    """
+    figure = Figure(figsize=(6.4, 4), dpi=100)
+    axes = figure.subplots()
+    values = 3 + np.arange(len(years)) ** 2 / 4
+    axes.plot(range(len(years)), values, "o", color="#c71585", ms=9)
+    axes.set_xticks(range(len(years)), years)
+    axes.set_ylim(0, 10)
+    path = tmp_path / "years.png"
+    figure.savefig(path)
+
+    assert main([str(path)]) == 0
+    captured = capsys.readouterr()
+    assert f"x-axis with categories {', '.join(years)}" in captured.err
+    rows = list(csv.reader(captured.out.splitlines()))[1:]
+    assert [x for x, _ in rows] == years
+    np.testing.assert_allclose([float(y) for _, y in rows], values, atol=0.05)

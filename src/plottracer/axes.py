@@ -30,6 +30,8 @@ MIN_TICKS = 3
 """Fewest labelled ticks read on each axis, so that a misread label shows."""
 
 _TICK_TOLERANCE = 0.1  # a tick label this fraction of the tick spacing off is misread
+# A year, as categories of years are written, after any tick mark read as a dash.
+_YEAR = re.compile(r"-?(18\d\d|19\d\d|20\d\d)")
 _STEP_TOLERANCE = 0.01  # a tick value this fraction of a step off the steps is misread
 _AXIS_REACH = 3  # an axis line may lie this many pixels beyond the first tick
 _TICK_GAP = 0.6  # tick marks and their padding take this many label heights
@@ -373,11 +375,16 @@ def categorised(read: Callable[[list[_Text]], Axes], texts: list[_Text]) -> Axes
 
     If ``read`` finds no row of numbers for the x-axis, a row of words below
     the plot is read as categories, as ``_categorised`` finds them, each at
-    its number among them, from 0, and the axes name them.
+    its number among them, from 0, and the axes name them. So is a row of
+    years at even spacing but uneven steps, as ``_years_apart`` finds it,
+    before ``read`` reads it.
 
     Raises:
         ValueError: As ``read`` does, if no row of categories is found either.
     """
+    named, names = _years_apart(texts)
+    if names:
+        return replace(read(named), x_categories=names)
     try:
         return read(texts)
     except _NoTicksError as error:
@@ -385,6 +392,59 @@ def categorised(read: Callable[[list[_Text]], Axes], texts: list[_Text]) -> Axes
         if error.axis != "x" or not names:
             raise
         return replace(read(named), x_categories=names)
+
+
+def _years_apart(texts: Sequence[_Text]) -> tuple[list[_Text], tuple[str, ...]]:
+    """Return texts with a row of years that are categories read as their numbers.
+
+    The row is the x-axis's, the lowest row of numbers, as ``_lowest_row``
+    finds it. Its labels are categories, as on a chart of the years data
+    were gathered in, such as 2003, 2004, 2006 and 2012, if they are all
+    years from 1800 to 2099, rising, at even steps across the plot, within
+    ``_TICK_TOLERANCE`` of the median step, but at uneven steps in years,
+    as a time axis would not space them. Yet one year off the even steps
+    of the others, such as 1990 before 1992, 1993 and 1994, may be a
+    misread year of a time axis, as 2008 for 2005 between 2000 and 2010
+    is, and the time axis is read without it, as ``_in_line`` reads it; so
+    two years or more must be off the steps that the most take, as
+    ``_evenly_stepped`` finds them, unless fewer than ``MIN_TICKS`` take
+    them, as a time axis needs. A dash before a year is a tick mark that
+    OCR read into a label written up or down. Each label becomes its
+    number among them, from 0, left to right. Otherwise the texts are
+    returned as they are, and no names.
+    """
+    numbers = [text for text in texts if _number(_reading(text))]
+    try:
+        row = sorted(_lowest_row(numbers), key=lambda text: text.x)
+    except _NoTicksError:
+        return list(texts), ()
+    matches = [_YEAR.fullmatch(_reading(text)) for text in row]
+    readings = [match[1] for match in matches if match]
+    if len(readings) < len(row):
+        return list(texts), ()
+    years = np.array([float(reading) for reading in readings])
+    pixels = np.array([text.x for text in row])
+    steps = np.diff(pixels)
+    step = float(np.median(steps))
+    if (
+        np.any(np.diff(years) <= 0)
+        or step <= 0
+        or np.any(np.abs(steps - step) > _TICK_TOLERANCE * step)
+    ):
+        return list(texts), ()
+    stepped = _most_in_line(pixels, years, _TICK_TOLERANCE * step)
+    if np.count_nonzero(stepped) >= MIN_TICKS:
+        stepped = _evenly_stepped(pixels, years, stepped)
+    taken = np.count_nonzero(stepped)
+    if len(row) - taken < _MISREAD_LABELS and taken >= MIN_TICKS:
+        return list(texts), ()
+    numbered = {id(text): number for number, text in enumerate(row)}
+    return [
+        replace(text, text=str(numbered[id(text)]), category=True)
+        if id(text) in numbered
+        else text
+        for text in texts
+    ], tuple(readings)
 
 
 def _categorised(texts: Sequence[_Text]) -> tuple[list[_Text], tuple[str, ...]]:
@@ -483,8 +543,10 @@ def with_dates(axes: Axes, days: set[float]) -> Axes:
 def _fit_read(image: Image, texts: list[_Text], ink: npt.NDArray[np.uint8]) -> Axes:
     """Fit and check both axes, as ``_fit_axes`` does, with dates read."""
     numbers = [text for text in texts if _number(_reading(text))]
-    x_row = _whole(_lowest_row(numbers), ink, "x")
-    y_column = _whole(_y_column(numbers, _above(numbers, x_row), x_row), ink, "y")
+    # Light ink too, as Otsu's method can split thin grey digits in pieces.
+    faint = _contrast(image)
+    x_row = _whole(_lowest_row(numbers), faint, "x")
+    y_column = _whole(_y_column(numbers, _above(numbers, x_row), x_row), faint, "y")
     # Tick marks run beside the y-axis labels, so they keep the usual height.
     height = float(np.median([text.top - text.bottom for text in y_column]))
     x_axis = _in_line(x_row, lambda t: t.x, "x", ink, height)
