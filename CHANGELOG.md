@@ -240,6 +240,9 @@
 - Markers alone centred on an axis, as those at the first category or at 0
   are, are read: the plot area's edge cuts through them, so their shape did
   not fit, and they were missed.
+- A data line that passes near a text label, such as the title, is no longer
+  painted out as an arrow shaft: a shaft reaches across 75% of the plot's
+  longer side at most, labelled or not.
 
 ## 0.2.0 (2026-11-26)
 

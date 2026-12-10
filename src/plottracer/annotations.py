@@ -18,6 +18,8 @@ _MIN_LETTERS = 2
 _MIN_WORD_ASPECT = 0.65  # short horizontal labels; vertical caps mimic letters
 _MIN_GLYPH = 5
 _MIN_SHAFT = 20
+_MAX_SHAFT = 0.75  # fraction of the plot's longer side that a shaft reaches at most
+_MIN_ISOLATED = 0.13  # fraction of it that a shaft without a label reaches at least
 _MAX_SHAFT_RADIUS = 2.5
 _END_SHARE = 0.12
 _CAP_WIDTH = 3
@@ -149,9 +151,10 @@ def excluded(
             max(x0 - left - w, left - x1, y0 - top, top - h - y1) < y1 - y0
             for x0, y0, x1, y1 in boxes
         )
-        if near or 0.13 * max(plot.shape[:2]) <= max(w, h) <= 0.75 * max(
-            plot.shape[:2]
-        ):
+        longest = max(plot.shape[:2])
+        if max(w, h) > _MAX_SHAFT * longest:  # a data line, not an arrow
+            continue
+        if near or max(w, h) >= _MIN_ISOLATED * longest:
             ys, xs = np.nonzero(labels[y : y + h, x : x + w] == index)
             if _shaft(ys, xs, labelled=near):
                 shafts[y + ys, x + xs] = 1

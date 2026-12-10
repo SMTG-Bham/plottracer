@@ -6,6 +6,7 @@ import json
 import shlex
 from pathlib import Path
 
+import cv2
 import numpy as np
 import pytest
 from matplotlib.figure import Figure
@@ -150,3 +151,18 @@ def test_short_data_mark_next_to_text_is_preserved() -> None:
     masked, _, count = annotations.excluded(image, (0, 0), None, [(78, 55, 119, 65)])
     assert np.array_equal(masked[50:55, 90:97], image[50:55, 90:97])
     assert count == 0
+
+
+@pytest.mark.parametrize(("end", "shaft"), [(380, False), (200, True)])
+def test_a_labelled_shaft_reaches_part_way_across(end: int, *, shaft: bool) -> None:
+    """A data line with a dot at its end, beside a label, was a shaft (line_num_77)."""
+    image = np.full((300, 400, 3), 255, dtype=np.uint8)
+    cv2.line(image, (20, 280), (20, 0), (0, 0, 0), 1)  # the y-axis
+    cv2.line(image, (20, 280), (399, 280), (0, 0, 0), 1)  # the x-axis
+    cv2.line(image, (40, 250), (end, 60), (0, 128, 0), 2)
+    cv2.circle(image, (end, 60), 6, (0, 128, 0), -1)
+    # A label just above the line's end, given bottom-up as the OCR gives it.
+    label = (end - 30, 300 - 50, end - 5, 300 - 35)
+    result, _, count = annotations.excluded(image, (20.0, 20.0), None, [label])
+    assert count == shaft
+    assert np.array_equal(result[150, :] != 255, image[150, :] != 255) != shaft
