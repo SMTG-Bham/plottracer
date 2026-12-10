@@ -323,6 +323,10 @@
   is no longer reported as greyscale: the share of coloured pixels is taken
   among its ink, not among all its pixels. Every PlotQA chart was reported as
   greyscale.
+- An image whose boxes of lines are taken for the axes of several panels, none
+  of which can be read, such as a plot with a framed legend beside it, as
+  PlotQA draws one, is read as one plot if it can be, instead of being
+  refused.
 
 ## 0.2.0 (2026-11-26)
 

@@ -113,7 +113,10 @@ def read_panels(image: Image) -> list[Panel]:
     ``_in_sequence`` finds. A plot with an axis whose ticks are labelled
     only on a plot beside it, as plots that share an axis often are, takes
     that axis from the plot, as ``_read_sharing`` reads it. A plot whose axes
-    cannot be read, such as a colour bar, is left out with a warning.
+    cannot be read, such as a colour bar, is left out with a warning. If
+    none of them can be read, the boxes may be no plots' axes, such as a
+    legend's frame beside the axes of one plot, and the image is read as
+    one plot, if it can be.
 
     Each plot's label is painted over in the background colour, inside its
     axes, in the image of the plot in which its curves are traced, so it is
@@ -142,18 +145,7 @@ def read_panels(image: Image) -> list[Panel]:
     ink = ink_mask(image)
     boxes = _in_order(_boxes(ink))
     if len(boxes) <= 1:
-        texts = _read_text(image)
-        axes = _read_axes(image, texts)
-        label = _label(texts, boxes[0], image.shape[0]) if boxes else None
-        painted = _painted(image, label, boxes[0]) if boxes else image
-        panel = Panel(
-            _letter(label),
-            painted,
-            (0, 0),
-            axes,
-            texts=tuple(t for t in texts if t != label),
-        )
-        return [panel, *_insets(panel, [text for text in texts if text != label])]
+        return _one_plot(image, boxes[0] if boxes else None)
 
     pieces = [
         _piece(image, box, part, boxes)
@@ -174,6 +166,13 @@ def read_panels(image: Image) -> list[Panel]:
         if len(errors) == len(unread):
             break
         unread = list(errors)
+    if not read:
+        # The boxes may be no plots' axes, such as a legend's frame beside
+        # one plot, which then has a part too small to hold its tick labels.
+        try:
+            return _one_plot(image, None)
+        except ValueError:
+            pass
     height = image.shape[0]
     for index, problem in sorted(errors.items()):
         box = pieces[index].box
@@ -214,6 +213,26 @@ def _piece(image: Image, box: _Box, part: _Box, boxes: Sequence[_Box]) -> _Piece
     }
     texts = [text for text in texts if text not in others]
     return _Piece(box, part, piece, texts, _label(texts, box.within(part), height))
+
+
+def _one_plot(image: Image, box: _Box | None) -> list[Panel]:
+    """Read an image as one plot, with its insets, as ``read_panels`` does.
+
+    ``box`` is the box around the plot's axes, beside which its label lies,
+    or None if it is not known.
+    """
+    texts = _read_text(image)
+    axes = _read_axes(image, texts)
+    label = _label(texts, box, image.shape[0]) if box else None
+    painted = _painted(image, label, box) if box else image
+    panel = Panel(
+        _letter(label),
+        painted,
+        (0, 0),
+        axes,
+        texts=tuple(t for t in texts if t != label),
+    )
+    return [panel, *_insets(panel, [text for text in texts if text != label])]
 
 
 def _insets(panel: Panel, texts: Sequence[_Text]) -> list[Panel]:

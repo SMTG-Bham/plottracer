@@ -2,6 +2,7 @@
 
 import dataclasses
 import string
+import warnings
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -640,3 +641,29 @@ def test_calibrates_the_inset_of_a_plot(
     steps = np.diagonal(np.subtract(points[1:], points[0]))
     pixel = steps / np.diagonal(np.subtract(pixels[1:], pixels[0]))
     assert np.all(np.abs(data - points) <= 1.5 * pixel)
+
+
+def test_reads_the_whole_image_if_no_panel_can_be(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A legend's frame below a plot, as PlotQA draws one, is no panel (#52).
+
+    It cuts the plot's part short, so that the plot's axes cannot be read
+    from it, as if its tick labels were lost.
+    """
+    box, legend = _Box(20, 300, 60, 580), _Box(360, 400, 0, 200)
+    texts = ticks(box, ["0", "1", "2"], ["0", "1", "2"])
+    image = figure(texts, boxes=[box, legend])
+    read_parts(monkeypatch, image, texts)
+
+    def unread(*_: object) -> Axes:
+        msg = "found no column of 3 or more numbers to read as y-axis ticks"
+        raise ValueError(msg)
+
+    monkeypatch.setattr(panels, "_read_sharing", unread)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # no panel is said to be left out
+        (found,) = read_panels(image)
+
+    assert found.image is image
+    assert [value for _, value in found.axes.y_ticks] == [0, 1, 2]
