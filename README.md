@@ -142,8 +142,17 @@ ISO 8601 date, such as `2020-01-31`, or a date and time, such as
 gives x, and the `x_low` and `x_high` of error bars, as dates: a date where a value
 falls on a whole day once rounded as other values are, and otherwise a date
 and time to the minute. Give every point's x as a date, or none of them, and
-dates cannot be used with `--log x`. The axis labels are not read as dates
-yet, so give the points with `-p`.
+dates cannot be used with `--log x`.
+
+In a PDF, SVG or other drawing, an x-axis labelled with dates is read
+by itself: ISO dates such as `2020-03` or `2020-03-15`, with a time such as
+`2020-03-15 12:00` too, and English months with their years, such as
+`Mar 2020` or `March 2020`. A date without its day is the first of its month,
+and labels a month or two apart may be at steps of different days. The ticks
+are printed as dates and the CSV gives x as dates, as with `-p`. Dates are
+not yet read from the labels of an image, as OCR runs such labels together,
+nor are labels of a year alone, which are read as plain numbers; give the
+points with `-p` instead.
 
 ```bash
 plottracer prices.png -p 2020-01-01,0 -p 2020-07-01,0 -p 2020-01-01,100 \

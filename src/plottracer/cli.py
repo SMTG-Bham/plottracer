@@ -393,7 +393,7 @@ def _run(options: argparse.Namespace, inputs: set[Path]) -> int:
                 arguments.record.sha256 = metadata.digest(arguments.image)
             if batch:
                 _prepare_batch_input(arguments, options, previews, inputs)
-            tables.extend(replace(t, dates=options.dates) for t in _digitize(arguments))
+            tables.extend(_dated_tables(arguments, dated=options.dates))
             selections.update(arguments.selections)
             if arguments.record:
                 _finish_record(arguments.record, arguments)
@@ -826,6 +826,7 @@ def _digitize(arguments: argparse.Namespace) -> list[_Table]:
                 arguments.legend_names,
                 figures,
                 sides,
+                dates=bool(plot.axes and plot.axes.x_dates),
             )
         )
         if arguments.record:
@@ -1750,6 +1751,7 @@ def _vector_table(
         names,
         figures,
         sides,
+        dates=bool(axes and axes.x_dates),
     )
     if arguments.record:
         _record_plot(arguments, table, (calibration, positions, axes, right))
@@ -2100,7 +2102,12 @@ def _read_axes(
         log = right.calibration.y_log
         sides.append(("right y", right.y_title, right.y_ticks, log, right.y_offset))
     for axis, title, ticks, log, offset in sides:
-        values = ", ".join(f"{_less(value, offset):g}" for _, value in ticks)
+        values = ", ".join(
+            dates.Day(value).iso()
+            if axis == "x" and axes.x_dates
+            else f"{_less(value, offset):g}"
+            for _, value in ticks
+        )
         scale = "logarithmic " if log else ""
         titled = f' "{title}"' if title else ""
         shifted = f", offset {offset:+g}" if offset else ""
@@ -2726,6 +2733,18 @@ def _distinct_series(table: _Table) -> list[str]:
 def _cell(value: float, figures: int = _FIGURES) -> str:
     """Return a value as written in the CSV, or nothing if it is NaN."""
     return "" if math.isnan(value) else f"{value:.{figures}g}"
+
+
+def _dated_tables(arguments: argparse.Namespace, *, dated: bool) -> list[_Table]:
+    """Digitize an input, its x dates if ``dated`` by -p or if read from its x-axis.
+
+    Dates read from an axis are recorded in the metadata, so that a replay
+    writes them too.
+    """
+    tables = [replace(t, dates=dated or t.dates) for t in _digitize(arguments)]
+    if arguments.record and any(table.dates for table in tables):
+        arguments.record.dates = True
+    return tables
 
 
 def _symlog_option(text: str) -> tuple[str, float]:

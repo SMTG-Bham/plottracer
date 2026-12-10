@@ -50,3 +50,43 @@ def test_writes_cells_as_dates_rounded_as_other_values(
     days: float, figures: int, text: str
 ) -> None:
     assert dates.cell(days, figures) == text
+
+
+@pytest.mark.parametrize(
+    ("text", "iso"),
+    [
+        ("2020-03", "2020-03-01"),
+        ("2020-03-15", "2020-03-15"),
+        ("2020-03-15 12:00", "2020-03-15T12:00:00"),
+        ("2020\u201303", "2020-03-01"),  # an en dash, as a drawing may give
+        ("Mar 2020", "2020-03-01"),
+        ("March  2020", "2020-03-01"),
+        ("Sept. 2021", "2021-09-01"),
+        ("2020", None),  # a year alone is a number
+        ("2020-13", None),
+        ("2020-02-30", None),
+        ("Foo 2020", None),
+        ("0.5", None),
+    ],
+)
+def test_reads_dates_written_as_tick_labels(text: str, iso: str | None) -> None:
+    day = dates.label(text)
+    assert (day.iso() if day is not None else None) == iso
+
+
+@pytest.mark.parametrize(
+    ("text", "parts"),
+    [
+        ("Mar 2020 May 2020", ["Mar 2020", "May 2020"]),
+        ("2020-01 2020-02 2020-03", ["2020-01", "2020-02", "2020-03"]),
+        ("2020-01-012020-03-01", ["2020-01-01", "2020-03-01"]),  # no space between
+        ("2020-012020-02", ["2020-01", "2020-02"]),
+        ("Mar 2020", []),  # a date alone is no run of them
+        ("Mar 2020 and more", []),
+        ("2020-01-01 to 2020-02", []),
+        ("2020-132020-14", []),
+        ("0.5 1.0", []),
+    ],
+)
+def test_parts_dates_run_together(text: str, parts: list[str]) -> None:
+    assert [text[first:last] for first, last in dates.spans(text)] == parts

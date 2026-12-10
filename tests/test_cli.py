@@ -4,6 +4,7 @@ import argparse
 import csv
 import ctypes
 import dataclasses
+import datetime as dt
 import gzip
 import hashlib
 import io
@@ -26,7 +27,7 @@ from matplotlib import ticker
 from matplotlib.axes import Axes as PlotAxes
 from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.figure import Figure
-from matplotlib.ticker import FuncFormatter
+from matplotlib.ticker import FixedLocator, FuncFormatter
 
 from plottracer import (
     Axes,
@@ -3599,3 +3600,49 @@ def test_finds_markers_drawn_larger_than_their_legend_keys(
         own = [row for row in rows if row["series"] == name]
         np.testing.assert_allclose([float(r["x"]) for r in own], x, atol=0.05)
         np.testing.assert_allclose([float(r["y"]) for r in own], values, atol=0.05)
+
+
+@pytest.mark.parametrize("suffix", ["pdf", "svg"])
+@pytest.mark.parametrize(
+    ("form", "months"), [("%Y-%m", 1), ("%b %Y", 2), ("%Y-%m-%d", 2)]
+)
+def test_reads_an_x_axis_labelled_with_dates(
+    form: str,
+    months: int,
+    suffix: str,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Dated tick labels in a drawing are read as dates, a month or so apart (#69).
+
+    Labelled every two months, the labels run together in the drawing.
+    """
+    figure = Figure(figsize=(6.4, 4), dpi=100)
+    axes = figure.subplots()
+    days = np.arange(18262, 18628.0)  # 2020-01-01 to 2020-12-31, in days from 1970
+    axes.plot(days, 2 + np.sin((days - days[0]) / 30), color="C0")
+    starts = [dt.date(2020 + month // 12, month % 12 + 1, 1) for month in range(13)]
+    ticks = [(start - dt.date(1970, 1, 1)).days for start in starts[::months]]
+    axes.xaxis.set_major_locator(FixedLocator(ticks))
+    axes.xaxis.set_major_formatter(
+        FuncFormatter(
+            lambda x, _: (dt.date(1970, 1, 1) + dt.timedelta(float(x))).strftime(form)
+        )
+    )
+    path = tmp_path / f"dated.{suffix}"
+    figure.savefig(path)
+    sidecar = tmp_path / "dated.json"
+
+    assert main([str(path), "--metadata", str(sidecar)]) == 0
+    captured = capsys.readouterr()
+    shown = ", ".join(start.isoformat() for start in starts[::months])
+    assert f"x-axis with ticks at {shown}" in captured.err
+    rows = list(csv.reader(captured.out.splitlines()))[1:]
+    found = np.array([dates.parse(x) for x, _ in rows])
+    values = np.array([float(y) for _, y in rows])
+    np.testing.assert_allclose(values, 2 + np.sin((found - days[0]) / 30), atol=0.02)
+    assert found.min() < days[0] + 1
+    assert found.max() > days[-1] - 1
+    replay = shlex.split(json.loads(sidecar.read_text())["reproduce"])
+    assert main(replay[1:]) == 0
+    assert capsys.readouterr().out == captured.out

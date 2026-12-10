@@ -25,6 +25,7 @@ from .axes import (
     Axes,
     _beside,
     _beyond,
+    _dated,
     _decimal_comma,
     _factor,
     _in_line,
@@ -49,6 +50,7 @@ from .axes import (
     _x_title,
     _y_column,
     _YAxis,
+    with_dates,
 )
 from .calibration import Calibration, Point
 from .digitize import (
@@ -579,7 +581,9 @@ def read_pdf_axes(drawing: Drawing) -> Axes:
 
     The titles are found as ``read_axes`` finds them, from the text beyond
     the tick labels. A y-axis title written upwards or downwards is read
-    along its lines, as written.
+    along its lines, as written. Tick labels that are dates, such as 2020-03
+    or Mar 2020, are read as days from 1970, as ``_dated`` reads them, at
+    any steps, as months differ in length.
 
     A second y-axis, on the right, with other values than the left's, is
     read as axes of its own, as ``_right_axes`` reads it. If the only column
@@ -600,7 +604,12 @@ def read_pdf_axes(drawing: Drawing) -> Axes:
             has them above the plot, or text where its offset would be does
             not read as one.
     """
-    texts = list(drawing.texts)
+    texts, days = _dated(drawing.texts)
+    return with_dates(_read_pdf_axes(drawing, texts), days)
+
+
+def _read_pdf_axes(drawing: Drawing, texts: list[_Text]) -> Axes:
+    """Read a plot's axes from the texts on a page, as ``read_pdf_axes`` does."""
     if _decimal_comma(texts):
         texts = [_with_decimal_points(text) for text in texts]
     numbers = [text for text in texts if _number(_reading(text))]

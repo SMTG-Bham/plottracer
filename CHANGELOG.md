@@ -274,6 +274,11 @@
   PlotQA's does, and markers the y- or x-axis cuts through are found too
   (#53). On the 102 PlotQA charts, markers mode's mean numeric F1 rises from
   0.047 to 0.587.
+- An x-axis in a drawing labelled with dates, such as `2020-03`, `2020-03-15`
+  or `Mar 2020`, is read as dates, at months' uneven steps, with labels that
+  the drawing runs together parted; the ticks are printed and the CSV written
+  as dates, and a replay with `--axes-from` writes them too (#69). Dates in
+  the tick labels of an image are not yet read.
 
 ## 0.2.0 (2026-11-26)
 

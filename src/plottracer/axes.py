@@ -16,6 +16,7 @@ import cv2
 import numpy as np
 import numpy.typing as npt
 
+from . import dates
 from .calibration import Calibration, Point, Tick
 from .digitize import Colour, Image, ink_mask
 
@@ -146,6 +147,8 @@ class Axes:
             labels, or else of its title, or else of its axis line, the
             first that is not black or grey, as ``_marking`` finds it; or
             None if each is.
+        x_dates: Whether the x-axis tick labels are dates, as ``_dated``
+            reads them, so that its values are days from 1970.
     """
 
     calibration: Calibration
@@ -157,6 +160,7 @@ class Axes:
     y_offset: float = 0.0
     right: Axes | None = None
     y_colour: Colour | None = None
+    x_dates: bool = False
 
 
 class _NoTicksError(ValueError):
@@ -185,6 +189,8 @@ class _Text:
     of a short one with a raised exponent too. ``colour`` is the colour it is
     drawn in, as a drawing gives it, or None if not known, as in an image.
     ``size`` is its font size, as a drawing gives it, or None if not known.
+    ``date`` is whether it is a date, as ``_dated`` reads one, and holds
+    its days from 1970.
     """
 
     text: str
@@ -196,6 +202,7 @@ class _Text:
     slant: float = 0
     colour: Colour | None = None
     size: float | None = None
+    date: bool = False
 
     @property
     def x(self) -> float:
@@ -344,8 +351,61 @@ def _read_axes(image: Image, texts: list[_Text], *, retry_small: bool = True) ->
 
 
 def _fit_axes(image: Image, texts: list[_Text], ink: npt.NDArray[np.uint8]) -> Axes:
-    """Fit and check both axes using measured text and visible ink."""
-    texts = _relabelled(image, ink, texts)
+    """Fit and check both axes using measured text and visible ink.
+
+    Tick labels that are dates are read as days from 1970, as ``_dated``
+    reads them.
+    """
+    texts, days = _dated(_relabelled(image, ink, texts))
+    return with_dates(_fit_read(image, texts, ink), days)
+
+
+def _dated(texts: Sequence[_Text]) -> tuple[list[_Text], set[float]]:
+    """Return texts with dates as days from 1970, if ``MIN_TICKS`` or more are dates.
+
+    A date is a text that ``dates.label`` reads as one, such as 2020-03 or
+    Mar 2020. With fewer, the texts are returned as they are.
+
+    Returns:
+        The texts, and the days of those that are dates.
+    """
+    texts = [part for text in texts for part in _date_parts(text)]
+    days = [dates.label(text.text) for text in texts]
+    if sum(day is not None for day in days) < MIN_TICKS:
+        return list(texts), set()
+    return [
+        text if day is None else replace(text, text=f"{day:.10g}", date=True)
+        for text, day in zip(texts, days, strict=True)
+    ], {float(day) for day in days if day is not None}
+
+
+def _date_parts(text: _Text) -> list[_Text]:
+    """Return a text of dates run together, such as Mar 2020 May 2020, parted.
+
+    The dates are those that ``dates.spans`` finds, and each takes the part
+    of the text's box that its characters do. Any other text is returned as
+    it is.
+    """
+    width = (text.right - text.left) / max(len(text.text), 1)
+    return [
+        replace(
+            text,
+            text=text.text[first:last],
+            left=text.left + first * width,
+            right=text.left + last * width,
+        )
+        for first, last in dates.spans(text.text)
+    ] or [text]
+
+
+def with_dates(axes: Axes, days: set[float]) -> Axes:
+    """Return axes marked as dated along x, if every x-axis tick is one of ``days``."""
+    dated = all(value in days for _, value in axes.x_ticks)
+    return replace(axes, x_dates=bool(days) and dated)
+
+
+def _fit_read(image: Image, texts: list[_Text], ink: npt.NDArray[np.uint8]) -> Axes:
+    """Fit and check both axes, as ``_fit_axes`` does, with dates read."""
     numbers = [text for text in texts if _number(_reading(text))]
     x_row = _whole(_lowest_row(numbers), ink, "x")
     y_column = _whole(_y_column(numbers, _above(numbers, x_row), x_row), ink, "y")
@@ -1393,6 +1453,8 @@ def _in_line(
     range, such as the years 2001, 2004, 2008 and 2015, are. The ink shows
     which labels have superscripts, or None if their texts show them, as
     those of a PDF do, and ``height`` is the usual height of a label.
+    Labels that are all dates count at any steps, as months differ in
+    length.
 
     Returns:
         The labels in line, by position, their values, and whether the scale
@@ -1409,7 +1471,10 @@ def _in_line(
     tolerance = _TICK_TOLERANCE * np.median(np.diff(pixels))
     in_line = _most_in_line(pixels, values, tolerance)
     linear = in_line
-    if np.count_nonzero(linear) >= MIN_TICKS:
+    if (
+        not all(label.date for label in labels)
+        and np.count_nonzero(linear) >= MIN_TICKS
+    ):
         linear = _evenly_stepped(pixels, values, linear)
     exponents = np.log10(values, out=np.full_like(values, np.nan), where=values > 0)
     logarithmic = _most_in_line(pixels, exponents, tolerance)
