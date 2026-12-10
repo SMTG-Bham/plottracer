@@ -8,9 +8,9 @@ The ChartX sample contains 50 validation items in each of two line categories. T
 
 | System | ChartX line (50) | ChartX numeric line (50) | PlotQA dot-line (102) | All 202 |
 | --- | ---: | ---: | ---: | ---: |
-| automatic | 0.444 | 0.448 | 0.499 | 0.473 |
+| automatic | 0.718 | 0.513 | 0.499 | 0.557 |
 | hinted | — | — | 0.630 | — |
-| markers | — | — | 0.587 | — |
+| markers | — | — | 0.743 | — |
 | DePlot | 0.860 | 0.908 | 0.896 | 0.890 |
 | Gemini 3.1 Flash-Lite | 0.956 | 0.978 | 0.931 | 0.949 |
 | Gemini 3 Flash | 0.963 | 0.980 | 0.947 | 0.959 |
@@ -22,28 +22,28 @@ The ChartX sample contains 50 validation items in each of two line categories. T
 | Mistral Small 4 | 0.851 | 0.946 | — | — |
 | Claude Sonnet 4.6 | 0.944 | 0.974 | 0.941 | 0.950 |
 
-At `45db93d`, the first commit measured, plottracer scored 0.322 over all 202 charts automatically, 0.230 on PlotQA, 0.553 hinted and 0.047 with markers. Its per-item scores are in the history of [items.csv](items.csv). At `1136f18`, before a line's markers were taken as the line, it scored 0.420 on ChartX line, 0.429 on ChartX numeric line and 0.462 over all 202 automatically, with 11 charts selecting a line and its markers in the same ink.
+At `45db93d`, the first commit measured, plottracer scored 0.322 over all 202 charts automatically, 0.230 on PlotQA, 0.553 hinted and 0.047 with markers. Its per-item scores are in the history of [items.csv](items.csv). At `1136f18`, before a line's markers were taken as the line, it scored 0.420 on ChartX line, 0.429 on ChartX numeric line and 0.462 over all 202 automatically, with 11 charts selecting a line and its markers in the same ink. At `9ddbd7d`, before an x-axis labelled with words was read as categories, it scored 0.444 on ChartX line, 0.448 on ChartX numeric line and 0.473 over all 202 automatically, and 0.587 with markers.
 
 | Run | Chart type | Scored y positions | Median absolute error / range | p95 |
 | --- | --- | ---: | ---: | ---: |
-| automatic | ChartX line_chart | 288 | 0.0007 | 0.0027 |
-| automatic | ChartX line_chart_num | 326 | 0.0010 | 0.6905 |
+| automatic | ChartX line_chart | 611 | 0.0009 | 0.0062 |
+| automatic | ChartX line_chart_num | 373 | 0.0011 | 0.5885 |
 | automatic | PlotQA dot-line | 596 | 0.0015 | 0.0066 |
 | hinted | PlotQA dot-line | 698 | 0.0013 | 0.0035 |
-| markers | PlotQA dot-line | 601 | 0.0013 | 0.1514 |
+| markers | PlotQA dot-line | 758 | 0.0012 | 0.0028 |
 
 | First observable outcome | Automatic | Axis hints | Axis and marker hints |
 | --- | ---: | ---: | ---: |
 | axis reading or calibration | 38 | 0 | 0 |
-| complete numeric match | 46 | 14 | 17 |
-| line and markers selected in the same ink | 3 | 0 | 0 |
+| complete numeric match | 50 | 14 | 20 |
+| line and markers selected in the same ink | 2 | 0 | 0 |
 | no markers from any legend key | 0 | 0 | 3 |
 | no sampled x in trace domain | 0 | 2 | 2 |
-| non-numeric x labels | 42 | 0 | 0 |
-| numeric mismatch at sampled positions | 26 | 1 | 0 |
-| one or more empty marker series | 0 | 0 | 12 |
-| partial coverage of labelled x positions | 27 | 17 | 39 |
-| partial coverage, ends within a pixel | 6 | 40 | 29 |
+| non-numeric x labels | 20 | 0 | 0 |
+| numeric mismatch at sampled positions | 36 | 1 | 2 |
+| one or more empty marker series | 0 | 0 | 8 |
+| partial coverage of labelled x positions | 36 | 17 | 20 |
+| partial coverage, ends within a pixel | 6 | 40 | 47 |
 | selected ink absent from annotation palette | 0 | 5 | 0 |
 | series detection or count | 14 | 23 | 0 |
 
@@ -57,12 +57,12 @@ Each run has one observable outcome. A failed run is classified by the error it 
 
 ## Reproduce
 
-The measured extractor is commit `9ddbd7d`, using the project's locked test dependencies on Linux and Python 3.14.6. The scripts download about 900 MB and verify the SHA-256 of every input, including the original PlotQA test annotations. Their revisions and digests are in [datasets.py](datasets.py). Only the 202 required PNGs are extracted. Downloads and intermediate files stay under the two directories supplied on the command line. Redistributing the chart images is unnecessary.
+The measured extractor is commit `fd597cd`, using the project's locked test dependencies on Linux and Python 3.14.6. The scripts download about 900 MB and verify the SHA-256 of every input, including the original PlotQA test annotations. Their revisions and digests are in [datasets.py](datasets.py). Only the 202 required PNGs are extracted. Downloads and intermediate files stay under the two directories supplied on the command line. Redistributing the chart images is unnecessary.
 
 To reproduce the published result from the repository root, keep the benchmark scripts from this checkout and run them with the measured extractor in a separate worktree.
 
 ```sh
-git worktree add --detach /tmp/plottracer-measured 9ddbd7d
+git worktree add --detach /tmp/plottracer-measured fd597cd
 uv sync --project /tmp/plottracer-measured --locked --group test
 scripts="$(pwd)/benchmarks"
 uv run --project /tmp/plottracer-measured --locked --with pyarrow==26.0.1 python "$scripts/run.py" /tmp/plottracer-data /tmp/plottracer-results
