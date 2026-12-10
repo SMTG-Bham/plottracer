@@ -358,6 +358,10 @@
   area, such as black, is sized by the plot's markers again, not by the
   title's round letters and the dots of its i's, which left it too small to
   find any marker (#112).
+- When no tick labels are found, each label beside the axes is enlarged and
+  read alone in images of any size, not only in small ones, as OCR misses lone
+  digits, such as PlotQA's y labels of 0, 2, 4; the labels are found beyond
+  tick marks outside the axes, and a label's digits are kept together (#52).
 
 ## 0.2.0 (2026-11-26)
 

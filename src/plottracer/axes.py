@@ -22,10 +22,12 @@ from .calibration import Calibration, Point, Tick, to_symlog
 from .digitize import Colour, Image, ink_mask
 
 SMALL_IMAGE = 400
-"""Maximum image side in pixels for small-label OCR and resolution reporting."""
+"""Maximum image side in pixels for resolution reporting."""
 
 _FAINT_LINE = 38  # minimum contrast from the background for subpixel axis lines
 _AXIS_SPAN = 0.45  # minimum fraction of rows or columns occupied by an axis
+_DIGIT_GAP = 3  # the digits of a label lie this many pixels apart or less
+_TICK_MARK = 2  # tick marks are this many pixels thick or less, unlike labels
 _LABEL_GAP = 0.4  # labels run into one line lie this many times its height apart
 
 MIN_TICKS = 3
@@ -334,7 +336,11 @@ def read_axes(image: Image) -> Axes:
 def _read_axes(image: Image, texts: list[_Text], *, retry_small: bool = True) -> Axes:
     """Read the axes of a plot from the lines of text that OCR found in its image.
 
-    See ``read_axes``.
+    See ``read_axes``. If an axis has no tick labels to be read, lines that
+    run labels together are parted, as ``_parted_lines`` parts them, and
+    failing that, unless not ``retry_small``, each label beside the axes,
+    as ``_small_tick_boxes`` finds them, is enlarged and read alone, as OCR
+    misses small labels, and lone digits of any size.
     """
     try:
         return _fit_axes(image, texts, ink_mask(image))
@@ -343,7 +349,7 @@ def _read_axes(image: Image, texts: list[_Text], *, retry_small: bool = True) ->
         if parted is not None:
             with contextlib.suppress(_NoTicksError):
                 return _fit_axes(image, parted, ink_mask(image))
-        if not retry_small or max(image.shape[:2]) > SMALL_IMAGE:
+        if not retry_small:
             raise
         faint = np.max(np.abs(image - np.median(image.reshape(-1, 3), axis=0)), axis=2)
         ink = np.asarray(faint > _FAINT_LINE, dtype=np.uint8) * 255
@@ -823,7 +829,13 @@ def _strips(mask: npt.NDArray[np.bool_]) -> list[tuple[int, int]]:
 
 
 def _small_tick_boxes(ink: npt.NDArray[np.bool_]) -> list[tuple[int, int, int, int]]:
-    """Locate short lines of tick text immediately below and left of the axes."""
+    """Locate short lines of tick text immediately below and left of the axes.
+
+    The labels lie in the nearest strips of ink below and left of the axes
+    whose pieces are thicker than ``_TICK_MARK`` pixels across the strip,
+    as tick marks outside the axes are not. Strips left of the axes at most
+    ``_DIGIT_GAP`` pixels apart are one, as the digits of a label are.
+    """
     h, w = ink.shape
     xs = np.flatnonzero(ink.sum(axis=0) > h * _AXIS_SPAN)
     ys = np.flatnonzero(ink.sum(axis=1) > w * _AXIS_SPAN)
@@ -831,8 +843,21 @@ def _small_tick_boxes(ink: npt.NDArray[np.bool_]) -> list[tuple[int, int, int, i
         return []
     x_axis, y_axis = int(xs[0]), int(ys[-1])
     start = y_axis + 2
-    below = _strips(ink[start:, x_axis + 4 :].any(axis=1))
-    left = _strips(ink[: y_axis + 6, : max(0, x_axis - 1)].any(axis=0))
+    under, beside = ink[start:, x_axis + 4 :], ink[: y_axis + 6, : max(0, x_axis - 1)]
+    below = [
+        (t, b)
+        for t, b in _strips(under.any(axis=1))
+        if max(c - a for a, c in _strips(under[t:b].any(axis=0))) > _TICK_MARK
+    ]
+    left: list[tuple[int, int]] = []
+    for a, c in _strips(beside.any(axis=0)):
+        if max(b - t for t, b in _strips(beside[:, a:c].any(axis=1))) <= _TICK_MARK:
+            continue
+        # The digits of a label, such as the 1 and 5 of 15, are one strip.
+        if left and a - left[-1][1] <= _DIGIT_GAP:
+            left[-1] = (left[-1][0], c)
+        else:
+            left.append((a, c))
     if not below or not left:
         return []
     top, bottom = (edge + start for edge in below[0])

@@ -33,6 +33,7 @@ from plottracer.axes import (
     _read_small_ticks,
     _read_text,
     _read_words,
+    _small_tick_boxes,
     _split,
     _Text,
     _unit,
@@ -2393,3 +2394,33 @@ def test_parts_a_line_of_labels_run_together(monkeypatch: pytest.MonkeyPatch) ->
         ("Jul 2020", 140),
     ]
     assert _parted_lines(image, ink, [title]) is None
+
+
+def test_finds_labels_beyond_tick_marks_outside_the_axes() -> None:
+    """Tick marks outside the axes are no labels, and a label's digits are one.
+
+    As in PlotQA, whose lone digits OCR misses at any size (#52).
+    """
+    ink = np.zeros((120, 160), dtype=bool)
+    ink[5:100, 40] = True  # the y-axis
+    ink[99, 40:155] = True  # the x-axis
+    for row in (20, 60, 99):
+        ink[row, 36:40] = True  # tick marks left of the axis
+        ink[row - 4 : row + 4, 24:28] = True  # the 1 of 10, 2 apart from the 0
+        ink[row - 4 : row + 4, 30:34] = True
+    for column in (60, 100, 140):
+        ink[100:104, column] = True  # tick marks below the axis
+        ink[108:116, column - 4 : column + 4] = True
+
+    boxes = _small_tick_boxes(ink)
+
+    assert [box for box in boxes if box[1] == 108] == [
+        (56, 108, 64, 116),
+        (96, 108, 104, 116),
+        (136, 108, 144, 116),
+    ]
+    assert [box for box in boxes if box[1] != 108] == [
+        (24, 16, 34, 24),
+        (24, 56, 34, 64),
+        (24, 95, 34, 103),
+    ]
