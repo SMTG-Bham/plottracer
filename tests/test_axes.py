@@ -19,6 +19,7 @@ from plottracer.axes import (
     _factor,
     _in_line,
     _in_line_along,
+    _lost_characters,
     _merged,
     _number,
     _padded,
@@ -2216,3 +2217,35 @@ def test_reads_tick_labels_of_the_column_s_unit_only() -> None:
     assert [label.text for label in found] == ["1kHz", "2kHz", "3kHz"]
     assert values == [1000, 2000, 3000]
     assert not log
+
+
+DIGITS = [(0, 0, 3, 8), (5, 0, 3, 8), (10, 0, 3, 8), (15, 0, 3, 8)]
+
+
+@pytest.mark.parametrize("upwards", [False, True])
+@pytest.mark.parametrize(
+    ("pieces", "lost"),
+    [
+        (DIGITS, False),
+        # The third digit drawn in two pieces, one over the other, as small
+        # print breaks a 9: one character.
+        ([*DIGITS[:2], (10, 0, 3, 3), (10, 5, 3, 3), DIGITS[3]], False),
+        # A point after the first digit, which OCR left out (#52).
+        ([DIGITS[0], (4, 0, 1, 1), *((a + 1, *rest) for a, *rest in DIGITS[1:])], True),
+    ],
+)
+def test_counts_the_characters_drawn_along_a_label(
+    pieces: list[tuple[int, int, int, int]], *, lost: bool, upwards: bool
+) -> None:
+    """Pieces of ink that overlap along the line of text are one character."""
+    ink = np.zeros((40, 40), dtype=np.uint8)
+    for along, across, length, size in pieces:  # from the label's start and bottom
+        first, last = 30 - along - length, 30 - along
+        if upwards:  # turned to run up the image, from its bottom
+            ink[first:last, 10 + across : 10 + across + size] = 1
+        else:
+            ink[30 - across - size : 30 - across, 10 + along : 10 + along + length] = 1
+    end = 11 + max(along + length for along, _, length, _ in pieces)
+    label = _Text("1991", 9, 9, 19, end) if upwards else _Text("1991", 9, 9, end, 19)
+
+    assert _lost_characters(label, ink) is lost

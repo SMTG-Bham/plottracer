@@ -279,6 +279,12 @@
   the drawing runs together parted; the ticks are printed and the CSV written
   as dates, and a replay with `--axes-from` writes them too (#69). Dates in
   the tick labels of an image are not yet read.
+- Tick labels in small print, whose digits break into pieces of ink, such as
+  PlotQA's years written upwards, are no longer refused as having lost
+  characters: pieces that overlap along the line of text count as one
+  character, while a decimal point, beside the digits, still counts (#52).
+  Automatic mode's mean numeric F1 on the 102 PlotQA charts rises from 0.245
+  to 0.499.
 
 ## 0.2.0 (2026-11-26)
 

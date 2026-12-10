@@ -857,8 +857,11 @@ def _lost_characters(label: _Text, ink: npt.NDArray[np.uint8]) -> bool:
 
     The characters drawn are the pieces of ink wholly inside the label's box,
     as ink that runs out of it, such as a tick mark joining an axis line, or
-    a curve, is none; but ``_PIECES`` counts some characters as drawn in
-    several pieces, or none. OCR lost some if more are drawn than it read,
+    a curve, is none, and pieces that overlap along the line of text, across
+    the box or, if it is taller than wide, as a label written up or down is,
+    up it, are one character, as the dot of an i is, or a digit that small
+    print breaks; but ``_PIECES`` counts some characters as drawn in several
+    pieces, or none. OCR lost some if more are drawn than it read,
     as when it reads 0.5 as 5 or 05. It may read fewer drawn, as at low
     resolution a point can touch the digit beside it. OCR may also miss the
     raised minus sign of an exponent, but a label of digits whose last is
@@ -883,8 +886,15 @@ def _lost_characters(label: _Text, ink: npt.NDArray[np.uint8]) -> bool:
         & (left + width < box.shape[1])
         & (top + tall < box.shape[0])
     )
+    along = 1 if box.shape[0] > box.shape[1] else 0  # up the box, or across
+    starts, sizes = stats[inside, along], stats[inside, along + 2]
+    order = np.argsort(starts)
+    ends = np.maximum.accumulate((starts + sizes)[order])
+    drawn = (
+        1 + int(np.count_nonzero(starts[order][1:] >= ends[:-1])) if order.size else 0
+    )
     read = sum(_PIECES.get(character, 1) for character in label.plain)
-    return int(np.count_nonzero(inside)) > read
+    return drawn > read
 
 
 def _whole(
