@@ -263,6 +263,9 @@
   written with as many more figures as the largest date has before its span's,
   as an axis with an offset is. A `--metadata` command that replays the axes
   with `--axes-from` gives x as dates again (#69).
+- A thin layer of a stacked area chart stays an area with `--areas`, rather
+  than being taken for a line drawn thick, as only a thick line has the
+  background around most of it (#111).
 
 ## 0.2.0 (2026-11-26)
 

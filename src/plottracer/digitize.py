@@ -75,6 +75,7 @@ _CONTRAST = 64  # a curve differs from the background by this much in some chann
 _AREA_DEPTH = 4  # a colour whose pixels lie this deep inside its shapes fills areas
 _LINE_SPAN = 0.5  # a thick line reaches across this fraction of the plot or more
 _THICK_LINE = 0.05  # and is at most this fraction of the plot's height thick
+_OPEN_RING = 0.75  # a thick line has background around this much of it or more
 _LEVEL_EDGE = 0.25  # bars or areas end this fraction of their columns at one row
 _BAR_SLACK = 2  # the edges and sizes of bars this many pixels apart or less are alike
 _LINE_SPAN = 0.6  # straight lines across this fraction of the plot are grid lines
@@ -435,7 +436,7 @@ def _candidates(image: Image, origin: Point) -> list[tuple[Colour, int, str | No
     plot = recover_greys(original)
     raw, palette, measured = _stroke_inks(plot)
     labels = _without_edges(raw, palette, width=5 if plot is not original else 3)
-    depths = [_depth(raw == index) for index in range(1, len(palette))]
+    depths = [_depth(raw == index, raw) for index in range(1, len(palette))]
     bands = _bands(raw, palette, depths)
     outlines = _band_edges(
         raw, bands | {i for i, d in enumerate(depths, 1) if d > _AREA_DEPTH}
@@ -1338,7 +1339,7 @@ def _masks(
     """
     labels, indices, found, left, top = _labelled(image, colours, origin)
     for colour, index in zip(colours, indices, strict=True):
-        if _fills_areas(labels == index):
+        if _fills_areas(labels == index, labels):
             hexed = bytes(colour).hex()
             msg = (
                 f"colour #{hexed} fills areas rather than a curve; give "
@@ -2109,16 +2110,18 @@ def _at_full_strength(
     return strong[[0, *(np.argsort(-counts[1:], kind="stable") + 1)]]
 
 
-def _fills_areas(in_colour: npt.NDArray[np.bool_]) -> bool:
+def _fills_areas(
+    in_colour: npt.NDArray[np.bool_], labels: npt.NDArray[np.intp]
+) -> bool:
     """Return whether a colour's pixels fill areas rather than draw lines.
 
     Most pixels of a line lie close to its edges, and most of an area's lie
     more than ``_AREA_DEPTH`` pixels inside it.
     """
-    return _depth(in_colour) > _AREA_DEPTH
+    return _depth(in_colour, labels) > _AREA_DEPTH
 
 
-def _depth(in_colour: npt.NDArray[np.bool_]) -> float:
+def _depth(in_colour: npt.NDArray[np.bool_], labels: npt.NDArray[np.intp]) -> float:
     """Return the median distance of a colour's pixels from its edge.
 
     A line drawn thick, as a high resolution draws one, is no deeper than
@@ -2129,7 +2132,9 @@ def _depth(in_colour: npt.NDArray[np.bool_]) -> float:
     three times that thickness of pixels in each column it shows in; and if
     no more than ``_LEVEL_EDGE`` of those columns end at its lowest row, or
     begin at its highest, as the bars and areas that fill down to an axis,
-    or hang from one, do.
+    or hang from one, do; and if ``_OPEN_RING`` of the pixels around it, as
+    ``labels`` labels the colours of the plot, show the background, 0, as
+    around a line, but not around a layer of a stacked area chart.
     """
     if not np.any(in_colour):
         return 0.0
@@ -2150,9 +2155,16 @@ def _depth(in_colour: npt.NDArray[np.bool_]) -> float:
         and thickness <= _THICK_LINE * height
         and np.median(counts[shown]) <= 3 * thickness
         and level <= _LEVEL_EDGE
+        and _open_ring(in_colour, labels) >= _OPEN_RING
     ):
         return min(median, _AREA_DEPTH)
     return median
+
+
+def _open_ring(in_colour: npt.NDArray[np.bool_], labels: npt.NDArray[np.intp]) -> float:
+    """Return the share of the pixels just around a colour's that show background."""
+    near = cv2.dilate(in_colour.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+    return float(np.mean(labels[near & ~in_colour] == 0))
 
 
 def _bands(
@@ -2227,7 +2239,7 @@ def _band_strokes(
     if len(palette) < _LAYER_COLOURS:
         return aliases
     if depths is None:
-        depths = [_depth(labels == i) for i in range(1, len(palette))]
+        depths = [_depth(labels == i, labels) for i in range(1, len(palette))]
     fills = [i for i, depth in enumerate(depths, 1) if depth > _AREA_DEPTH]
     if not fills:
         return aliases

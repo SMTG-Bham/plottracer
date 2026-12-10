@@ -127,7 +127,7 @@ def _axis_object(image: Image, origin: Point) -> list[PlotObject]:
 def _fills(image: Image, origin: Point) -> list[PlotObject]:
     plot, left, top = _plot_area(image, origin)
     labels, palette, measured = _stroke_inks(plot)
-    depths = [_depth(labels == i) for i in range(1, len(palette))]
+    depths = [_depth(labels == i, labels) for i in range(1, len(palette))]
     bands = _bands(labels, palette, depths)
     result = []
     for i, depth in enumerate(depths, 1):

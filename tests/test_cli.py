@@ -8,6 +8,7 @@ import gzip
 import hashlib
 import io
 import json
+import re
 import runpy
 import shlex
 import sys
@@ -3452,3 +3453,20 @@ def test_writes_dates_of_no_span_to_the_usual_figures(days: list[float]) -> None
     curve = np.column_stack([days, np.ones(len(days))])
     assert _date_figures([curve]) == _FIGURES
 
+
+def test_keeps_a_thin_layer_of_a_stacked_area_chart_an_area(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A thin layer between others is as thick as a line drawn thick (#111)."""
+    figure = Figure(figsize=(6.4, 4))
+    axes = figure.subplots()
+    x = np.linspace(0, 10, 200)
+    thin = 0.06 + 0.03 * np.sin(3 * x)
+    axes.stackplot(x, 1 + 0.3 * np.sin(x), thin, 1 + 0.2 * np.cos(x))
+    path = tmp_path / "stack.png"
+    figure.savefig(path, dpi=250)
+
+    assert main([str(path), "--areas", "-n", "3", "-o", str(tmp_path / "s.csv")]) == 0
+    chosen = re.search(r"colours: (.*)", capsys.readouterr().err)
+    assert chosen
+    assert chosen.group(1).count(":area") == 3

@@ -1596,4 +1596,5 @@ def test_classifies_large_images_by_blocks_of_rows(
 
 
 def test_an_empty_colour_lies_no_depth_inside_itself() -> None:
-    assert _depth(np.zeros((10, 10), dtype=np.bool_)) == 0
+    empty = np.zeros((10, 10), dtype=np.bool_)
+    assert _depth(empty, empty.astype(np.intp)) == 0
