@@ -266,6 +266,9 @@
 - A thin layer of a stacked area chart stays an area with `--areas`, rather
   than being taken for a line drawn thick, as only a thick line has the
   background around most of it (#111).
+- `--symlog AXIS=C` calibrates a symmetric logarithmic (symlog) axis from `-p`
+  reference points, linear within C of 0 and logarithmic beyond, as matplotlib
+  draws it (#104). Such an axis is not yet read from its tick labels.
 
 ## 0.2.0 (2026-11-26)
 

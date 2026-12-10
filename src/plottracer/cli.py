@@ -239,10 +239,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("give the reference points of the -l locations with -p")
     if 0 < len(arguments.points) < MIN_POINTS:
         parser.error(f"give at least {MIN_POINTS} reference points with -p")
-    if arguments.log and not arguments.points:
-        parser.error(
-            "--log needs -p; plottracer finds logarithmic axes itself when reading them"
-        )
+    if error := _scales_error(arguments):
+        parser.error(error)
+    thresholds = dict(arguments.symlog)
+    arguments.thresholds = (thresholds.get("x"), thresholds.get("y"))
     if arguments.points2 and not arguments.points:
         parser.error("give the reference points of the left y-axis with -p, too")
     if arguments.locations2 and not arguments.points2:
@@ -301,6 +301,26 @@ def _protected_paths(
     if arguments.metadata:
         inputs.add(arguments.metadata.resolve())
     return inputs
+
+
+def _scales_error(arguments: argparse.Namespace) -> str | None:
+    """Return why --log or --symlog cannot be given so, if they can't."""
+    if arguments.log and not arguments.points:
+        return (
+            "--log needs -p; plottracer finds logarithmic axes itself when reading them"
+        )
+    axes = [axis for axis, _ in arguments.symlog]
+    if axes and not arguments.points:
+        return "--symlog needs -p; plottracer cannot read symlog axes itself yet"
+    if len(set(axes)) < len(axes):
+        return "give --symlog once for each axis"
+    if both := sorted(set(axes) & set(arguments.log)):
+        return f"the {both[0]}-axis cannot be both --log and --symlog"
+    if "x" in axes and any(
+        isinstance(x, dates.Day) for x, _ in (*arguments.points, *arguments.points2)
+    ):
+        return "--symlog x cannot be used with dates"
+    return None
 
 
 def _dates_error(arguments: argparse.Namespace) -> str | None:
@@ -449,6 +469,8 @@ def _finish_record(record: metadata.InputRecord, arguments: argparse.Namespace) 
         extra: list[str] = []
         if arguments.log:
             extra.extend(("--log", arguments.log))
+        for axis, threshold in arguments.symlog:
+            extra.extend(("--symlog", f"{axis}={threshold!r}"))
         if arguments.no_annotations:
             extra.append("--no-annotations")
         if arguments.remove_grid:
@@ -548,6 +570,16 @@ def _build_parser() -> argparse.ArgumentParser:
         default="",
         help="the axes of the -p reference points that are logarithmic (default: "
         "neither)",
+    )
+    parser.add_argument(
+        "--symlog",
+        action="append",
+        default=[],
+        type=_symlog_option,
+        metavar="AXIS=C",
+        help="an axis of the -p reference points, x or y, that is symmetric "
+        "logarithmic, as matplotlib's symlog scale draws one, linear within C of "
+        "0; repeat for both",
     )
     parser.add_argument(
         "-p2",
@@ -971,8 +1003,15 @@ def _print_resolution(plot: _Plot) -> None:
     """Report data units per pixel, or the factor per pixel for a logarithmic axis."""
     fit = plot.calibration
     steps = [
-        f"a factor of {10 ** abs(step):.4g}" if log else f"{abs(step):.4g} data units"
-        for step, log in ((fit.x_scale, fit.x_log), (fit.y_scale, fit.y_log))
+        f"{abs(step):.4g} units of its symlog scale"
+        if threshold is not None
+        else f"a factor of {10 ** abs(step):.4g}"
+        if log
+        else f"{abs(step):.4g} data units"
+        for step, log, threshold in (
+            (fit.x_scale, fit.x_log, fit.symlog[0]),
+            (fit.y_scale, fit.y_log, fit.symlog[1]),
+        )
     ]
     print(
         f"plottracer: {_prefix(plot.name)}one pixel spans {steps[0]} on x "
@@ -1096,6 +1135,7 @@ def _plots(arguments: argparse.Namespace) -> tuple[Image, Levelling, list[_Plot]
         pixels,
         x_log="x" in arguments.log,
         y_log="y" in arguments.log,
+        symlog=arguments.thresholds,
     )
     arguments.places2 = _as_points(levelling.points(arguments.locations2))
     right = _right_calibration(calibration, arguments)
@@ -1746,6 +1786,7 @@ def _vector_axes(
             positions,
             x_log="x" in arguments.log,
             y_log="y" in arguments.log,
+            symlog=arguments.thresholds,
         )
         arguments.places2 = arguments.locations2
         right = _right_calibration(calibration, arguments)
@@ -2685,6 +2726,19 @@ def _distinct_series(table: _Table) -> list[str]:
 def _cell(value: float, figures: int = _FIGURES) -> str:
     """Return a value as written in the CSV, or nothing if it is NaN."""
     return "" if math.isnan(value) else f"{value:.{figures}g}"
+
+
+def _symlog_option(text: str) -> tuple[str, float]:
+    """Parse ``AXIS=C``: x or y, and the linear threshold of its symlog scale."""
+    axis, equals, threshold = text.partition("=")
+    try:
+        value = float(threshold)
+    except ValueError:
+        value = math.nan
+    if axis not in {"x", "y"} or not equals or not 0 < value < math.inf:
+        msg = f"expected x=C or y=C, C a positive number, got {text!r}"
+        raise argparse.ArgumentTypeError(msg)
+    return axis, value
 
 
 def _date_figures(curves: Sequence[npt.NDArray[np.float64]]) -> int:

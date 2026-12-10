@@ -16,7 +16,7 @@ import numpy as np
 
 from . import __version__, legends
 from .axes import Axes
-from .calibration import Calibration, Point, Tick
+from .calibration import Calibration, Point, Tick, to_symlog
 from .dates import Day
 from .digitize import Colour, Image
 
@@ -26,7 +26,8 @@ class AxisRecord:
     """The observed ticks as (value, position) pairs and their largest fit residual.
 
     ``offset`` is the offset printed beside the axis, such as +1e3, which the
-    tick values include, or 0.
+    tick values include, or 0; and ``symlog`` the linear threshold of a
+    symmetric logarithmic axis, or None.
     """
 
     title: str | None
@@ -34,6 +35,7 @@ class AxisRecord:
     ticks: list[tuple[float, float]]
     residual_px: float
     offset: float = 0.0
+    symlog: float | None = None
 
 
 @dataclass
@@ -148,6 +150,31 @@ def _axis(
     )
 
 
+def _fitted_axis(
+    ticks: Sequence[Tick], title: str | None, calibration: Calibration, index: int
+) -> AxisRecord:
+    """Describe the x-axis, ``index`` 0, or the y-axis, 1, of a calibration."""
+    log = (calibration.x_log, calibration.y_log)[index]
+    fit = (
+        (calibration.x_scale, calibration.x_offset),
+        (calibration.y_scale, calibration.y_offset),
+    )[index]
+    if (threshold := calibration.symlog[index]) is not None:
+        return _symlog_axis(ticks, title, threshold, fit)
+    return _axis(ticks, title, log, *fit)
+
+
+def _symlog_axis(
+    ticks: Sequence[Tick], title: str | None, threshold: float, fit: tuple[float, float]
+) -> AxisRecord:
+    """Describe a symmetric logarithmic axis, ``fit`` its scale and offset."""
+    scaled = _scaled(ticks, threshold)
+    record = _axis(scaled, title, log=False, scale=fit[0], offset=fit[1])
+    record.ticks = [(value, pixel) for pixel, value in ticks]
+    record.symlog = threshold
+    return record
+
+
 def calibration_record(
     calibration: Calibration,
     axes: Axes | None,
@@ -173,29 +200,11 @@ def calibration_record(
     record: dict[str, object] = {
         "source": source,
         "x": asdict(
-            replace(
-                _axis(
-                    xs,
-                    titles[0],
-                    calibration.x_log,
-                    calibration.x_scale,
-                    calibration.x_offset,
-                ),
-                offset=offsets[0],
-            )
+            replace(_fitted_axis(xs, titles[0], calibration, 0), offset=offsets[0])
         ),
         "y": _coloured(
             asdict(
-                replace(
-                    _axis(
-                        ys,
-                        titles[1],
-                        calibration.y_log,
-                        calibration.y_scale,
-                        calibration.y_offset,
-                    ),
-                    offset=offsets[1],
-                )
+                replace(_fitted_axis(ys, titles[1], calibration, 1), offset=offsets[1])
             ),
             axes.y_colour if axes else None,
         ),
@@ -221,6 +230,13 @@ def y2_record(axes: Axes) -> dict[str, object]:
 def _coloured(record: dict[str, object], colour: Colour | None) -> dict[str, object]:
     """Return an axis's record with its colour, if it has one."""
     return record if colour is None else record | {"colour": list(colour)}
+
+
+def _scaled(ticks: Sequence[Tick], threshold: float | None) -> tuple[Tick, ...]:
+    """Return ticks with their values as a symlog axis scales them, if it is one."""
+    if threshold is None:
+        return tuple(ticks)
+    return tuple((pixel, float(to_symlog(value, threshold))) for pixel, value in ticks)
 
 
 def recorded_dates(path: Path) -> bool:
@@ -267,8 +283,20 @@ def recorded_axes(
             for axis in (x, y)
         )
         ox, oy = plot["origin"]
-        fit = Calibration.from_ticks(
-            xs, ys, (float(ox), float(oy)), x_log=x["log"], y_log=y["log"]
+        thresholds = (x.get("symlog"), y.get("symlog"))
+        scaled_x, scaled_y = (
+            _scaled(ticks, threshold)
+            for ticks, threshold in zip((xs, ys), thresholds, strict=True)
+        )
+        fit = replace(
+            Calibration.from_ticks(
+                scaled_x,
+                scaled_y,
+                (float(ox), float(oy)),
+                x_log=x["log"],
+                y_log=y["log"],
+            ),
+            symlog=thresholds,
         )
         region = Region(**entry["region"])
         region.legend = [
@@ -388,11 +416,13 @@ def reproduce(
                 args.extend((flag, f"{across},{float(y)!r}"))
     else:
         args.extend(("--axes-from", str(sidecar)))
-        # The recorded axes say which are logarithmic, and --log needs -p.
+        # The recorded axes say which are logarithmic, and --log needs -p, as
+        # --symlog does.
         kept = list(extra)
-        while "--log" in kept:
-            index = kept.index("--log")
-            del kept[index : index + 2]
+        for option in ("--log", "--symlog"):
+            while option in kept:
+                index = kept.index(option)
+                del kept[index : index + 2]
         extra = [arg for arg in kept if arg != "--log-y2"]
     args.extend(extra)
     if record.level_degrees is not None:

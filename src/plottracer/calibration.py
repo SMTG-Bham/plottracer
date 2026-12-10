@@ -12,6 +12,7 @@ type Tick = tuple[float, float]
 """A labelled tick: its pixel position along the axis, and its value."""
 
 MIN_POINTS = 3
+_LINEAR = 1 / (1 - 1 / 10)  # matplotlib's linscale of 1 in base 10, as a factor
 MISFIT = 0.05
 """The largest distance of a reference point from the fitted axis, as a share
 of the points' span along it, beyond which the points are refused."""
@@ -22,10 +23,11 @@ class Calibration:
     """Maps from pixel to data coordinates along each axis.
 
     Each axis maps linearly from pixels to data, or, if it is logarithmic, to
-    the base-10 logarithm of the data. Pixel coordinates are measured from the
-    bottom-left corner of the image, with x increasing to the right and y
-    increasing upwards, so the centre of the bottom-left pixel is at
-    (0.5, 0.5).
+    the base-10 logarithm of the data, or, if it is symmetric logarithmic
+    (symlog), to the data as ``to_symlog`` scales it. Pixel coordinates are
+    measured from the bottom-left corner of the image, with x increasing to
+    the right and y increasing upwards, so the centre of the bottom-left
+    pixel is at (0.5, 0.5).
 
     Attributes:
         x_scale: Data units per pixel along the x-axis, or decades per pixel
@@ -37,6 +39,8 @@ class Calibration:
         origin: Pixel position where the axes cross.
         x_log: Whether the x-axis is logarithmic.
         y_log: Whether the y-axis is logarithmic.
+        symlog: The linear threshold of the x- and y-axis if it is symmetric
+            logarithmic, or None.
     """
 
     x_scale: float
@@ -46,6 +50,7 @@ class Calibration:
     origin: Point
     x_log: bool = False
     y_log: bool = False
+    symlog: tuple[float | None, float | None] = (None, None)
 
     @classmethod
     def from_points(
@@ -55,6 +60,7 @@ class Calibration:
         *,
         x_log: bool = False,
         y_log: bool = False,
+        symlog: tuple[float | None, float | None] = (None, None),
     ) -> Self:
         """Fit a calibration to known points.
 
@@ -64,6 +70,8 @@ class Calibration:
             pixels: Pixel coordinates of the same points, in the same order.
             x_log: Whether the x-axis is logarithmic.
             y_log: Whether the y-axis is logarithmic.
+            symlog: The linear threshold of each axis that is symmetric
+                logarithmic, or None.
 
         Returns:
             The least-squares calibration through the points, whose origin is
@@ -84,19 +92,24 @@ class Calibration:
 
         data_xy = np.asarray(data, dtype=np.float64)
         pixel_xy = np.asarray(pixels, dtype=np.float64)
+        scaled = data_xy.copy()
+        for axis, threshold in enumerate(symlog):
+            if threshold is not None:
+                scaled[:, axis] = to_symlog(scaled[:, axis], threshold)
         x_scale, x_offset = _fit_axis(
-            pixel_xy[:, 0], data_xy[:, 0], "x", "points", log=x_log
+            pixel_xy[:, 0], scaled[:, 0], "x", "points", log=x_log
         )
         y_scale, y_offset = _fit_axis(
-            pixel_xy[:, 1], data_xy[:, 1], "y", "points", log=y_log
+            pixel_xy[:, 1], scaled[:, 1], "y", "points", log=y_log
         )
         for axis, fit, log in (
             (0, (x_scale, x_offset), x_log),
             (1, (y_scale, y_offset), y_log),
         ):
-            _check_agreement(data_xy, pixel_xy, axis, fit, log=log)
+            values = np.log10(data_xy[:, axis]) if log else scaled[:, axis]
+            _check_agreement(data_xy, values, pixel_xy, axis, fit)
         origin = (float(pixel_xy[:, 0].min()), float(pixel_xy[:, 1].min()))
-        return cls(x_scale, x_offset, y_scale, y_offset, origin, x_log, y_log)
+        return cls(x_scale, x_offset, y_scale, y_offset, origin, x_log, y_log, symlog)
 
     @classmethod
     def from_ticks(
@@ -145,7 +158,36 @@ class Calibration:
         data = xy * scale + offset
         log = np.array([self.x_log, self.y_log])
         data[:, log] = 10.0 ** data[:, log]
+        for axis, threshold in enumerate(self.symlog):
+            if threshold is not None:
+                data[:, axis] = from_symlog(data[:, axis], threshold)
         return data
+
+
+def to_symlog(values: npt.ArrayLike, threshold: float) -> npt.NDArray[np.float64]:
+    """Return values as a symmetric logarithmic (symlog) axis places them.
+
+    That is as matplotlib's ``symlog`` scale places them, in base 10 with a
+    ``linscale`` of 1: in proportion within ``threshold`` of 0, and by the
+    base-10 logarithm of their size beyond it, a decade a ``threshold`` wide,
+    with the same sign.
+    """
+    values = np.asarray(values, dtype=np.float64)
+    size = np.abs(values)
+    with np.errstate(divide="ignore"):
+        beyond = threshold * (
+            _LINEAR + np.log10(np.maximum(size, threshold) / threshold)
+        )
+    return np.where(size <= threshold, values * _LINEAR, np.sign(values) * beyond)
+
+
+def from_symlog(scaled: npt.ArrayLike, threshold: float) -> npt.NDArray[np.float64]:
+    """Return the values that ``to_symlog`` places as given, its inverse."""
+    scaled = np.asarray(scaled, dtype=np.float64)
+    size = np.abs(scaled)
+    linear = threshold * _LINEAR
+    beyond = threshold * 10.0 ** (np.maximum(size, linear) / threshold - _LINEAR)
+    return np.where(size <= linear, scaled / _LINEAR, np.sign(scaled) * beyond)
 
 
 def _fit_axis(
@@ -174,22 +216,22 @@ def _fit_axis(
 
 def _check_agreement(
     data: npt.NDArray[np.float64],
+    values: npt.NDArray[np.float64],
     pixels: npt.NDArray[np.float64],
     axis: int,
     fit: tuple[float, float],
-    *,
-    log: bool,
 ) -> None:
     """Refuse reference points that lie too far from the axis fitted to them.
 
-    ``fit`` is the axis's scale and offset, as ``_fit_axis`` gives them.
+    ``fit`` is the axis's scale and offset, as ``_fit_axis`` gives them, and
+    ``values`` the points' values along it as it fits them, such as their
+    logarithms on a logarithmic axis.
 
     Raises:
         ValueError: Naming the point furthest off, and by how far, in the
             units of the pixel positions.
     """
     scale, offset = fit
-    values = np.log10(data[:, axis]) if log else data[:, axis]
     along = pixels[:, axis]
     with np.errstate(divide="ignore", invalid="ignore"):
         misfit = np.nan_to_num(

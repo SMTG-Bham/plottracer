@@ -1023,9 +1023,18 @@ misread as a power. As on a linear axis, three labelled ticks are needed, so
 an axis labelled only at 10⁰ and 10¹ cannot be read.
 
 A symmetric logarithmic axis, as matplotlib's `symlog` scale draws it, with
-labels such as −10², −10¹, −10⁰, 0, 10⁰, 10¹, 10², cannot be read, and is
-refused with a message that names the scale, rather than read as a
-logarithmic axis from its positive labels.
+labels such as −10², −10¹, −10⁰, 0, 10⁰, 10¹, 10², cannot be read yet, and
+is refused with a message that names the scale, rather than read as a
+logarithmic axis from its positive labels. Give its reference points with
+`-p` instead, and `--symlog` with the axis and its linear threshold, the
+`linthresh` it was drawn with, the smallest power either side of 0 that is
+labelled: within it of 0 the axis is linear, and beyond it logarithmic, as
+matplotlib draws it in base 10 with a `linscale` of 1.
+
+```bash
+plottracer symlog.png --symlog y=1 \
+    -p 0,-10 -p 10,-10 -p 0,10 -l 80,120 -l 576,120 -l 80,250
+```
 
 The plot in `examples/binary.png` is labelled with powers of two, most of
 whose superscripts OCR misses:

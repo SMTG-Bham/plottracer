@@ -2,8 +2,10 @@
 
 import numpy as np
 import pytest
+from matplotlib.scale import SymmetricalLogTransform
 
 from plottracer import Calibration, Point, Tick
+from plottracer.calibration import from_symlog, to_symlog
 
 
 def test_calibration_maps_reference_points_exactly() -> None:
@@ -148,3 +150,23 @@ def test_calibration_needs_ticks_spanning_each_axis(
 ) -> None:
     with pytest.raises(ValueError, match=f"the ticks must span the {axis}-axis"):
         Calibration.from_ticks(x_ticks, y_ticks, origin=(0, 0))
+
+
+@pytest.mark.parametrize("threshold", [1.0, 0.01, 5.0])
+def test_symlog_places_values_as_matplotlib_does(threshold: float) -> None:
+    """Linear within the threshold of 0, logarithmic beyond it (#104)."""
+    values = np.array([-1000, -10, -1, -0.3, 0, 0.3, 1, 10, 1000.0])
+    drawn = SymmetricalLogTransform(10, threshold, 1).transform(values)
+    np.testing.assert_allclose(to_symlog(values, threshold), drawn)
+    np.testing.assert_allclose(from_symlog(drawn, threshold), values)
+
+
+def test_calibration_maps_points_on_a_symlog_axis() -> None:
+    data = [(0.0, -10.0), (10.0, -10.0), (0.0, 10.0), (0.0, 0.0)]
+    # Pixels as a symlog y-axis, linear within 1 of 0, places them.
+    rows = 100 + 50 * SymmetricalLogTransform(10, 1, 1).transform([-10, -10, 10, 0])
+    pixels = [(20 + 30 * x, row) for (x, _), row in zip(data, rows, strict=True)]
+    fit = Calibration.from_points(data, pixels, symlog=(None, 1.0))
+    np.testing.assert_allclose(fit.to_data(pixels), data, atol=1e-9)
+    middle = fit.to_data([(20, 100 + 50 * 0.5 / 0.9)])  # halfway to 1
+    np.testing.assert_allclose(middle, [(0, 0.5)], atol=1e-9)

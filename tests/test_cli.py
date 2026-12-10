@@ -43,6 +43,7 @@ from plottracer import (
     load_image,
     metadata,
 )
+from plottracer.calibration import to_symlog
 from plottracer.cli import (
     _FIGURES,
     _by_colour,
@@ -3470,3 +3471,93 @@ def test_keeps_a_thin_layer_of_a_stacked_area_chart_an_area(
     chosen = re.search(r"colours: (.*)", capsys.readouterr().err)
     assert chosen
     assert chosen.group(1).count(":area") == 3
+
+
+@pytest.mark.parametrize("suffix", ["png", "pdf"])
+def test_calibrates_a_symlog_axis_from_reference_points(
+    suffix: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """--symlog gives -p points on a symmetric logarithmic axis (#104)."""
+    figure = Figure(figsize=(6.4, 4), dpi=100)
+    axes = figure.subplots()
+    x = np.linspace(0, 10, 400)
+    axes.plot(x, 50 * np.sin(x) * np.exp(-x / 4))
+    axes.set_yscale("symlog", linthresh=1)
+    axes.set_xlim(0, 10)
+    path = tmp_path / f"symlog.{suffix}"
+    figure.savefig(path)
+    factor = 0.72 if suffix == "pdf" else 1  # PDF positions are in points
+    hints = []
+    for point in ((0, -10), (10, -10), (0, 10), (0, 0)):
+        place = axes.transData.transform(point) * factor
+        hints += ["-p", "{},{}".format(*point), "-l", "{:g},{:g}".format(*place)]
+    sidecar = tmp_path / "symlog.json"
+
+    args = [str(path), *hints, "--symlog", "y=1", "--metadata", str(sidecar)]
+    assert main(args) == 0
+    captured = capsys.readouterr()
+    rows = np.array(list(csv.reader(captured.out.splitlines()))[1:], dtype=float)
+    # Within 1% of the plotted range of the curve, as the axis scales it, as
+    # far as the plot goes: steep where it crosses 0, a point a little off in
+    # x is much further off in y.
+    dense = np.linspace(0, 10, 20000)
+    scaled = to_symlog(50 * np.sin(dense) * np.exp(-dense / 4), 1)
+    span = np.ptp(scaled)
+    curve = np.column_stack([dense / 10, scaled / span])
+    found = np.column_stack([rows[:, 0] / 10, to_symlog(rows[:, 1], 1) / span])
+    distances = np.linalg.norm(found[:, None] - curve[None], axis=2).min(axis=1)
+    assert np.percentile(distances, 99) < 0.01
+    assert (rows[:, 1] < -1).any()
+    assert (rows[:, 1] > 1).any()
+    replay = shlex.split(json.loads(sidecar.read_text())["reproduce"])
+    assert replay[replay.index("--symlog") + 1] == "y=1.0"
+    assert main(replay[1:]) == 0
+    assert capsys.readouterr().out == captured.out
+
+
+@pytest.mark.parametrize(
+    ("extra", "message"),
+    [
+        (["--symlog", "z=1"], "expected x=C or y=C"),
+        (["--symlog", "y=-1"], "expected x=C or y=C"),
+        (["--symlog", "y"], "expected x=C or y=C"),
+        (["--symlog", "y=1", "--symlog", "y=2"], "give --symlog once for each axis"),
+        (["--symlog", "y=1", "--log", "y"], "cannot be both --log and --symlog"),
+        (["--symlog", "x=1", "-p", "2020-01-01,0"], "cannot be used with dates"),
+    ],
+)
+def test_refuses_symlog_given_so_it_cannot_be_used(
+    extra: list[str], message: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    points = [] if "2020-01-01,0" in extra else POINTS
+    if "2020-01-01,0" in extra:
+        points = ["-p", "2020-01-02,0", "-p", "2020-01-01,1"]
+    with pytest.raises(SystemExit):
+        main([str(EXAMPLES / "series.png"), *points, *extra])
+    assert message in capsys.readouterr().err
+
+
+def test_says_the_resolution_of_a_symlog_axis(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    figure = Figure(figsize=(3.6, 3), dpi=100)  # small, so the resolution is said
+    axes = figure.subplots()
+    axes.plot([0, 10], [-20, 20])
+    axes.set_yscale("symlog", linthresh=1)
+    path = tmp_path / "small.png"
+    figure.savefig(path)
+    hints = []
+    for point in ((0, -10), (10, -10), (0, 10)):
+        place = axes.transData.transform(point)
+        hints += ["-p", "{},{}".format(*point), "-l", "{:g},{:g}".format(*place)]
+
+    assert (
+        main([str(path), *hints, "--symlog", "y=1", "-o", str(tmp_path / "s.csv")]) == 0
+    )
+    assert "units of its symlog scale on y" in capsys.readouterr().err
+
+
+def test_symlog_needs_reference_points(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        main([str(EXAMPLES / "series.png"), "--symlog", "y=1"])
+    assert "--symlog needs -p" in capsys.readouterr().err

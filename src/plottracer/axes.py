@@ -1470,7 +1470,8 @@ def _check_dropped(
         msg = (
             f"the {name}-axis tick labels {_shown(values[dropped])} are powers of "
             "ten around 0, as on a symmetric logarithmic (symlog) axis, which "
-            "plottracer cannot read"
+            "plottracer cannot read yet; give its reference points with -p, and "
+            "--symlog with its linear threshold"
         )
         raise MisreadError(msg)
     if log:
