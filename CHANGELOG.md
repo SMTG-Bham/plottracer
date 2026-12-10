@@ -237,6 +237,9 @@
 - Series of markers alone in one shape, such as dots in two colours, keep only
   their own markers. Each took in the other's, as the markers were found by
   shape, which lowered the PlotQA benchmark's dot charts.
+- Markers alone centred on an axis, as those at the first category or at 0
+  are, are read: the plot area's edge cuts through them, so their shape did
+  not fit, and they were missed.
 
 ## 0.2.0 (2026-11-26)
 

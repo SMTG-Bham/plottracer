@@ -3284,3 +3284,21 @@ def test_scatter_series_of_one_shape_keep_their_own_markers(
         own = [row for row in rows if row["series"] == name]
         np.testing.assert_allclose([float(r["x"]) for r in own], years, atol=0.05)
         np.testing.assert_allclose([float(r["y"]) for r in own], values, atol=0.05)
+
+
+def test_reads_markers_centred_on_the_axes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Those at the first category or at 0 lie half outside the plot area (#108)."""
+    figure = Figure(figsize=(6.4, 4), dpi=100)
+    axes = figure.subplots()
+    x, y = np.arange(5), np.array([2.0, 3.0, 0.0, 4.0, 1.0])
+    axes.plot(x, y, "o", color="C2", markersize=8, clip_on=False)
+    axes.set(xlim=(0, 4.5), ylim=(0, 4.5))
+    path = tmp_path / "edges.png"
+    figure.savefig(path)
+
+    assert main([str(path), "-n", "1"]) == 0
+    rows = list(csv.DictReader(capsys.readouterr().out.splitlines()))
+    found = np.array([(float(row["x"]), float(row["y"])) for row in rows])
+    np.testing.assert_allclose(found, np.column_stack([x, y]), atol=0.03)

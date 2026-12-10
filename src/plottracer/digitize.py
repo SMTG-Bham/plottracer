@@ -1126,7 +1126,9 @@ def _markers_alone(
     markers are found as ``find_marker_series`` finds them, that one too,
     unless its ink is too faint for that, keeping those on the colour's own
     pixels, as the key's shape fits markers of other colours too, such as
-    those of another series of dots. They must cover ``_COVERED`` of
+    those of another series of dots, and adding those that the plot area's
+    edges cut through, as ``_cut_markers`` finds them. They must cover
+    ``_COVERED`` of
     the colour's pixels, with a pixel around them, or the colour draws
     something else as well, such as a line or markers of another shape.
 
@@ -1188,11 +1190,60 @@ def _markers_alone(
         columns = series.points[:, 0] - left - 0.5
         own = near[np.round(rows).astype(np.intp), np.round(columns).astype(np.intp)]
         uncovered = in_curve & ~_footprints(in_curve.shape, markers)
-        if np.count_nonzero(uncovered) <= (1 - _COVERED) * pixels:
-            return Series(colour, "markers", size, series.points[own]), pixels
+        cut, centres = _cut_markers(uncovered, size)
+        # The centre of the pixel in column c and row r is at
+        # (c + 0.5, height - r - 0.5).
+        placed = np.column_stack(
+            [
+                centres[:, 0] + left + 0.5,
+                area.image.shape[0] - top - centres[:, 1] - 0.5,
+            ]
+        )
+        if np.count_nonzero(uncovered & ~cut) <= (1 - _COVERED) * pixels:
+            points = np.vstack([series.points[own], placed])
+            points = points[np.lexsort((points[:, 1], points[:, 0]))]
+            return Series(colour, "markers", size, points), pixels
     message = f"#{bytes(colour).hex()} looks like markers; give -m X,Y at one of them"
     warnings.warn(message, stacklevel=2)
     return None
+
+
+def _cut_markers(
+    uncovered: npt.NDArray[np.bool_], size: float
+) -> tuple[npt.NDArray[np.bool_], npt.NDArray[np.float64]]:
+    """Return markers that the left or bottom edge of a plot area cuts through.
+
+    A marker centred on an axis, as one at the first category or at 0 is,
+    lies partly outside the plot area, so its shape does not fit the key's.
+    It is a blob of the colour's pixels that no marker found covers, which
+    touches the left edge, as high as a marker is, ``size``, within
+    ``_ALIKE_BLOBS``, or the bottom, as wide, and no further across than a
+    marker. Its centre is half a marker from its far side.
+
+    Returns:
+        The blobs' pixels, and the column and row of each one's centre.
+    """
+    height = uncovered.shape[0]
+    count, blobs, stats, _ = cv2.connectedComponentsWithStats(
+        uncovered.astype(np.uint8)
+    )
+    cut = np.zeros_like(uncovered)
+    centres = []
+    for label in range(1, count):
+        left, top, wide, tall = (int(edge) for edge in stats[label, :4])
+        if left == 0 and _alike(tall, size) and wide <= size:
+            centres.append((left + wide - size / 2 - 0.5, top + tall / 2 - 0.5))
+        elif top + tall == height and _alike(wide, size) and tall <= size:
+            centres.append((left + wide / 2 - 0.5, top + size / 2 - 0.5))
+        else:
+            continue
+        cut |= blobs == label
+    return cut, np.array(centres, dtype=np.float64).reshape(-1, 2)
+
+
+def _alike(value: float, size: float) -> bool:
+    """Return whether a length is within ``_ALIKE_BLOBS`` of a marker's size."""
+    return size / _ALIKE_BLOBS <= value <= size * _ALIKE_BLOBS
 
 
 def _clear(
