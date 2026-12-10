@@ -3676,7 +3676,8 @@ def test_takes_markers_on_a_line_as_that_line(
     figure = Figure(figsize=(6.4, 4), dpi=100)
     axes = figure.subplots()
     x = np.arange(5)
-    axes.plot(x, [20, 22, 21, 23, 25], "o--", color="green")
+    # The line cuts the corners at its peaks, past where markers hide it.
+    axes.plot(x, [20, 26, 19, 25, 21], "o--", color="green")
     axes.plot(x, [2, 3, 4, 5, 6], "^-", color="red")
     axes.set_ylim(0, 27)
     path = tmp_path / "marked.png"
@@ -3689,6 +3690,10 @@ def test_takes_markers_on_a_line_as_that_line(
     assert sorted(options) == ["008000:dashed", "ff0000:solid"]  # neither markers
     rows = list(csv.reader(captured.out.splitlines()))[1:]
     assert {row[0] for row in rows} == {"1", "2"}
+    # The line is traced through its markers, so it reaches its peaks.
+    green = [float(y) for name, _, y in rows if name == "2"]
+    assert max(green) == pytest.approx(26, abs=0.1)
+    assert min(green) == pytest.approx(19, abs=0.1)
 
     # The markers are still there to choose, and the options replay the lines.
     assert main([str(path), "-c", "008000:markers"]) == 0

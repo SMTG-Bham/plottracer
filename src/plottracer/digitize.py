@@ -110,6 +110,7 @@ _MIN_CLEAR = 2  # of markers too few to span the plot, this many stand clear or 
 _MARKER_SPREAD = 0.25  # markers too few to span the plot reach across this much of it
 _BLOCK = 1 << 18  # pixels worked on at a time, to bound the memory each takes
 _COVERED = 0.9  # markers alone cover this fraction of their colour's pixels or more
+_SIDES = 2  # a marker has a line on each side, at a peak or a trough
 _ON_LINE = 0.9  # markers this share of which lie on a line of their colour mark it
 _THIN = 0.25  # this share of a curve's runs, or more, are no taller than its line
 _FRAME_SIDE = 0.05  # frame lines span this fraction of the plot's shorter side
@@ -3041,9 +3042,11 @@ def _styled(
     See ``trace_series`` for what the curves are. Markers, by ``_blobs``,
     taking the line to be as wide as ``_THIN`` of the runs of the colour's
     pixels are tall, are left out of the pixels that make the curves, and,
-    if there are curves too, come first, as a series of their own. The
-    curve's pixels are in a part of an image ``height`` pixels tall, from
-    its top left ``corner``.
+    if there are curves too, come first, as a series of their own; unless
+    they mark points of the curves, as ``_on_lines`` finds, when they come
+    last, and a lone curve is traced through them, as a colour of one curve
+    is. The curve's pixels are in a part of an image ``height`` pixels
+    tall, from its top left ``corner``.
     """
     left, top = corner
     in_curve = _without_specks(in_colour)
@@ -3059,27 +3062,33 @@ def _styled(
     tracks = _tracks(columns, runs, _width(runs), covered=hidden)
     curves = _curves([track for track in tracks if track.span >= minimum])
     described = [_described(curve, at, hidden) for curve in curves]
-    found = []
+    found: list[tuple[Series, float]] = []
+    marking: list[tuple[Series, float]] = []  # markers on the lines come last
     traced = [_points(curve, at, left, top, height) for curve in curves]
     if len(centres) and curves:
         # The centre of the pixel in column c and row r is at
         # (c + 0.5, height - r - 0.5).
         points = centres * (1, -1) + (left + 0.5, height - top - 0.5)
         series = Series(colour, "markers", size, points[np.argsort(points[:, 0])])
-        found.append((series, float(np.count_nonzero(marked))))
+        pair = (series, float(np.count_nonzero(marked)))
+        (marking if _on_lines(series.points, traced, size) else found).append(pair)
     if len(found) + len(curves) > 1:
-        return found + [
-            (
-                Series(colour, style, width, points),
-                sum(track.pixels for track in curve),
-            )
-            for curve, points, (style, width) in zip(
-                curves, traced, described, strict=True
-            )
+        return [
+            *found,
+            *(
+                (
+                    Series(colour, style, width, points),
+                    sum(track.pixels for track in curve),
+                )
+                for curve, points, (style, width) in zip(
+                    curves, traced, described, strict=True
+                )
+            ),
+            *marking,
         ]
     alone: tuple[Style, float] = described[0] if described else ("markers", 0.0)
     series = Series(colour, *alone, _follow(in_colour, left, top, height))
-    return [(series, float(np.count_nonzero(in_curve)))]
+    return [(series, float(np.count_nonzero(in_curve))), *marking]
 
 
 def _marking(styled: list[tuple[Series, float]]) -> Series | None:
@@ -3102,19 +3111,46 @@ def _on_lines(
     """Return whether markers mark points of lines, as a line with markers draws.
 
     They do if ``_ON_LINE`` of them or more lie within half their ``size``
-    of where one of the lines runs at their x, so that the lines give their
-    values, as markers drawn on a line do; markers scattered about a line
-    fitted to them do not. A line stops at the edge of the markers at its
-    ends, so a marker within its size beyond an end is taken at that end.
+    of where one of the lines runs at their x, as ``_line_at`` finds it, so
+    that the lines give their values, as markers drawn on a line do;
+    markers scattered about a line fitted to them do not. A line stops at
+    the edge of the markers at its ends, so a marker within its size beyond
+    an end is taken at that end.
     """
     near = np.zeros(len(markers), dtype=np.bool_)
     for line in lines:
         order = np.argsort(line[:, 0])
         xs, ys = line[order, 0], line[order, 1]
-        across = np.interp(markers[:, 0], xs, ys)  # level beyond its ends
         beside = (markers[:, 0] >= xs[0] - size) & (markers[:, 0] <= xs[-1] + size)
-        near |= beside & (np.abs(across - markers[:, 1]) <= size / 2)
+        for index, (x, y) in enumerate(markers):
+            reach = np.abs(_line_at(xs, ys, float(x), size) - y)
+            near[index] |= bool(beside[index] and reach.min() <= size / 2)
     return bool(np.count_nonzero(near) >= _ON_LINE * len(markers))
+
+
+def _line_at(
+    xs: npt.NDArray[np.float64], ys: npt.NDArray[np.float64], x: float, size: float
+) -> npt.NDArray[np.float64]:
+    """Return where a line may run at x, where a marker there hides it.
+
+    That is between its points, level beyond its ends; and, beyond an end
+    or at a peak or a trough, as each side runs on towards x: the line is
+    traced straight across where a marker hides it, which cuts the corner
+    of a sharp peak, while each side runs on to its tip, and stops at the
+    edge of a marker at its end. A side runs as a straight line through its
+    points from half a marker to two and a half markers from x, and it is a
+    peak or a trough if the two sides slope opposite ways.
+    """
+    across = [float(np.interp(x, xs, ys))]
+    fits = []
+    for low, high in ((x - 2.5 * size, x - size / 2), (x + size / 2, x + 2.5 * size)):
+        side = (xs >= low) & (xs <= high)
+        if len(np.unique(xs[side])) >= _SIDES:  # two points make a line
+            fits.append(np.polyfit(xs[side], ys[side], 1))
+    turns = len(fits) == _SIDES and fits[0][0] * fits[1][0] < 0
+    if turns or not xs[0] <= x <= xs[-1]:
+        across += [float(slope * x + intercept) for slope, intercept in fits]
+    return np.array(across)
 
 
 def _blobs(

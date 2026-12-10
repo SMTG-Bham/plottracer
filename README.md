@@ -456,7 +456,8 @@ gives the 19 points, each within a pixel, and the line, within 0.005 of the
 y-axis range in 99% of the columns. A line that runs through its markers,
 as one drawn with `"o-"` does, is one series, the line, so that `-n` counts
 it once: nine in ten of the markers or more lie within half a marker of the
-line. Its markers can still be chosen, with `-c COLOUR:markers`, for a point
+line, or, at a peak or an end, of where its sides run on to. The line is
+then traced through its markers. Its markers can still be chosen, with `-c COLOUR:markers`, for a point
 at each, and the option for the line names its style, such as
 `-c 008000:dashed`, as the colour alone takes the markers too. In a PDF file,
 likewise, a line in the colour of markers is a curve
