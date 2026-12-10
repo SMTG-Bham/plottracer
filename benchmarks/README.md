@@ -8,9 +8,9 @@ The ChartX sample contains 50 validation items in each of two line categories. T
 
 | System | ChartX line (50) | ChartX numeric line (50) | PlotQA dot-line (102) | All 202 |
 | --- | ---: | ---: | ---: | ---: |
-| automatic | 0.423 | 0.409 | 0.230 | 0.322 |
-| hinted | — | — | 0.553 | — |
-| markers | — | — | 0.047 | — |
+| automatic | 0.420 | 0.429 | 0.499 | 0.462 |
+| hinted | — | — | 0.630 | — |
+| markers | — | — | 0.587 | — |
 | DePlot | 0.860 | 0.908 | 0.896 | 0.890 |
 | Gemini 3.1 Flash-Lite | 0.956 | 0.978 | 0.931 | 0.949 |
 | Gemini 3 Flash | 0.963 | 0.980 | 0.947 | 0.959 |
@@ -22,27 +22,31 @@ The ChartX sample contains 50 validation items in each of two line categories. T
 | Mistral Small 4 | 0.851 | 0.946 | — | — |
 | Claude Sonnet 4.6 | 0.944 | 0.974 | 0.941 | 0.950 |
 
+At `45db93d`, the first commit measured, plottracer scored 0.322 over all 202 charts automatically, 0.230 on PlotQA, 0.553 hinted and 0.047 with markers. Its per-item scores are in the history of [items.csv](items.csv).
+
 | Run | Chart type | Scored y positions | Median absolute error / range | p95 |
 | --- | --- | ---: | ---: | ---: |
-| automatic | ChartX line_chart | 281 | 0.0008 | 0.4924 |
-| automatic | ChartX line_chart_num | 323 | 0.0016 | 0.9953 |
-| automatic | PlotQA dot-line | 309 | 0.0013 | 0.0225 |
-| hinted | PlotQA dot-line | 630 | 0.0013 | 0.1260 |
-| markers | PlotQA dot-line | 14 | 0.0051 | 0.0521 |
+| automatic | ChartX line_chart | 279 | 0.0008 | 0.5528 |
+| automatic | ChartX line_chart_num | 322 | 0.0017 | 0.6649 |
+| automatic | PlotQA dot-line | 596 | 0.0015 | 0.0066 |
+| hinted | PlotQA dot-line | 698 | 0.0013 | 0.0035 |
+| markers | PlotQA dot-line | 601 | 0.0013 | 0.1514 |
 
 | First observable outcome | Automatic | Axis hints | Axis and marker hints |
 | --- | ---: | ---: | ---: |
-| axis reading or calibration | 82 | 0 | 0 |
-| complete numeric match | 25 | 5 | 0 |
-| line and markers selected in the same ink | 8 | 2 | 0 |
-| no markers from any legend key | 0 | 0 | 65 |
-| no sampled x in trace domain | 0 | 2 | 0 |
+| axis reading or calibration | 51 | 0 | 0 |
+| complete numeric match | 42 | 14 | 17 |
+| line and markers selected in the same ink | 11 | 0 | 0 |
+| marker key or shape | 0 | 3 | 0 |
+| no markers from any legend key | 0 | 0 | 3 |
+| no sampled x in trace domain | 0 | 2 | 2 |
 | non-numeric x labels | 42 | 0 | 0 |
-| numeric mismatch at sampled positions | 22 | 0 | 0 |
-| one or more empty marker series | 0 | 0 | 34 |
-| partial coverage of labelled x positions | 22 | 54 | 3 |
-| selected ink absent from annotation palette | 1 | 8 | 0 |
-| series detection or count | 0 | 31 | 0 |
+| numeric mismatch at sampled positions | 23 | 1 | 0 |
+| one or more empty marker series | 0 | 0 | 12 |
+| partial coverage of labelled x positions | 26 | 17 | 39 |
+| partial coverage, ends within a pixel | 7 | 40 | 29 |
+| selected ink absent from annotation palette | 0 | 5 | 0 |
+| series detection or count | 0 | 20 | 0 |
 
 ## How the scores are calculated
 
@@ -50,16 +54,16 @@ Numeric F1 is the mean of per-chart scores. Failed runs and unaddressable catego
 
 The scorer averages y values at duplicate output x coordinates and linearly interpolates at the table's x positions, strictly within the observed trace. For PlotQA, automatic extraction is queried at the printed numeric labels, while manual calibration uses annotated category ordinals. This matters for charts with equally spaced but nonconsecutive years. The scorer assigns series one-to-one to minimise absolute error, charging one range for a missing position during assignment. It reports y errors only for available positions on outputs with the expected series count. For PlotQA the denominator is the span of the labelled y ticks. For ChartX it is the span of the ground-truth y data, since tick geometry is unavailable. The median and p95 pool individual positions. Failures and missing positions reduce coverage, so compare the counts as well as the percentiles.
 
-Each run has one observable outcome. Categorical labels take precedence over an axis-reading failure. After extraction, the bins distinguish selecting markers and a line in the same ink, a colour over 60 RGB levels in Euclidean distance from all annotated PlotQA inks, missing x coverage, and residual numeric disagreement. The category describes a symptom and can coexist with other errors. Individual item IDs, scores, outcomes and counts are in [items.csv](items.csv). The largest gaps have dedicated issues for [axis reading](https://github.com/SMTG-Bham/plottracer/issues/52), [marker keys](https://github.com/SMTG-Bham/plottracer/issues/53), [category labels](https://github.com/SMTG-Bham/plottracer/issues/54), and [series detection and coverage](https://github.com/SMTG-Bham/plottracer/issues/55).
+Each run has one observable outcome. Categorical labels take precedence over an axis-reading failure. After extraction, the bins distinguish selecting markers and a line in the same ink, a colour over 60 RGB levels in Euclidean distance from all annotated PlotQA inks, missing x coverage, and residual numeric disagreement. Missing coverage is split by how far the missing x positions lie beyond their traces: within 1.5 pixels, as rounding at a trace's end leaves them, or further, as a missing point does ([#55](https://github.com/SMTG-Bham/plottracer/issues/55)); the scores do not change. The category describes a symptom and can coexist with other errors. Individual item IDs, scores, outcomes and counts are in [items.csv](items.csv). The largest gaps have dedicated issues for [axis reading](https://github.com/SMTG-Bham/plottracer/issues/52), [marker keys](https://github.com/SMTG-Bham/plottracer/issues/53), [category labels](https://github.com/SMTG-Bham/plottracer/issues/54), and [series detection and coverage](https://github.com/SMTG-Bham/plottracer/issues/55).
 
 ## Reproduce
 
-The measured extractor is commit `45db93d`, using the project's locked test dependencies on Linux and Python 3.14.6. The scripts download about 900 MB and verify the SHA-256 of every input, including the original PlotQA test annotations. Their revisions and digests are in [datasets.py](datasets.py). Only the 202 required PNGs are extracted. Downloads and intermediate files stay under the two directories supplied on the command line. Redistributing the chart images is unnecessary.
+The measured extractor is commit `1136f18`, using the project's locked test dependencies on Linux and Python 3.14.6. The scripts download about 900 MB and verify the SHA-256 of every input, including the original PlotQA test annotations. Their revisions and digests are in [datasets.py](datasets.py). Only the 202 required PNGs are extracted. Downloads and intermediate files stay under the two directories supplied on the command line. Redistributing the chart images is unnecessary.
 
 To reproduce the published result from the repository root, keep the benchmark scripts from this checkout and run them with the measured extractor in a separate worktree.
 
 ```sh
-git worktree add --detach /tmp/plottracer-measured 45db93d
+git worktree add --detach /tmp/plottracer-measured 1136f18
 uv sync --project /tmp/plottracer-measured --locked --group test
 scripts="$(pwd)/benchmarks"
 uv run --project /tmp/plottracer-measured --locked --with pyarrow==26.0.1 python "$scripts/run.py" /tmp/plottracer-data /tmp/plottracer-results

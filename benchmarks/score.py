@@ -15,6 +15,8 @@ KINDS = ("ChartX line_chart", "ChartX line_chart_num", "PlotQA dot-line")
 TOLERANCE = 0.05
 ZERO_TOLERANCE = 0.01
 INK_DISTANCE = 60  # diagnostic distance in 8-bit RGB
+PARTIAL = "partial coverage of labelled x positions"
+END_PIXELS = 1.5  # diagnostic: a trace this close to a labelled x is rounding
 
 
 def number(cell):
@@ -49,7 +51,7 @@ def sampled(points, queries):
     return np.interp(queries, grid, means, left=np.nan, right=np.nan)
 
 
-def samples_from_csv(path, queries):
+def points_from_csv(path):
     """Read only the numeric output columns. Keep the panel and series identity."""
     series = defaultdict(list)
     with path.open() as stream:
@@ -57,7 +59,30 @@ def samples_from_csv(path, queries):
         next(reader)
         for row in reader:
             series[tuple(row[:-2])].append((float(row[-2]), float(row[-1])))
-    return [sampled(points, queries) for points in series.values()]
+    return list(series.values())
+
+
+def samples_from_csv(path, queries):
+    """Sample each output series at the queried x positions."""
+    return [sampled(points, queries) for points in points_from_csv(path)]
+
+
+def end_gaps(path, plots, xs):
+    """Return how far, in pixels, each queried x lies outside its trace's domain.
+
+    Diagnostic only (#55): a trace that ends within ``END_PIXELS`` of a
+    labelled x is rounding at its boundary, not omitted data, though the
+    strict interpolation in ``sampled`` scores both alike.
+    """
+    ticks = np.array(
+        [tick for plot in plots for tick in plot["calibration"]["x"]["ticks"]]
+    )
+    per_unit = np.ptp(ticks[:, 1]) / np.ptp(ticks[:, 0])
+    gaps = []
+    for points in points_from_csv(path):
+        low, high = min(x for x, _ in points), max(x for x, _ in points)
+        gaps += [max(low - x, x - high, 0) * per_unit for x in xs]
+    return gaps
 
 
 def diagnose(message):
@@ -151,6 +176,11 @@ def score(case, results, mode):
         reason = "no sampled x in trace domain"
     elif f1 < 1:
         reason = mismatch(case, plots, predictions, xs)
+        if (
+            reason == PARTIAL
+            and max(end_gaps(path.with_suffix(".csv"), plots, xs)) <= END_PIXELS
+        ):
+            reason = "partial coverage, ends within a pixel"
     else:
         reason = "complete numeric match"
     return f1, errors, reason
@@ -174,7 +204,7 @@ def mismatch(case, plots, predictions, xs):
         ):
             return "selected ink absent from annotation palette"
     if any(len(values) < len(xs) for values in predictions):
-        return "partial coverage of labelled x positions"
+        return PARTIAL
     return "numeric mismatch at sampled positions"
 
 
