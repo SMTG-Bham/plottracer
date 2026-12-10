@@ -243,6 +243,9 @@
 - A data line that passes near a text label, such as the title, is no longer
   painted out as an arrow shaft: a shaft reaches across 75% of the plot's
   longer side at most, labelled or not.
+- A colour that draws a few markers spread across the plot, too few pixels to
+  span it as a line does, is found, as on a scatter plot of four points beside
+  a legend whose keys are painted out.
 
 ## 0.2.0 (2026-11-26)
 

@@ -101,6 +101,7 @@ _ROUND = 0.5  # a round blob is this many times as wide across as along, or more
 _LONE_SHARE = 0.5  # markers alone hold this fraction of their colour's pixels or more
 _EVEN = 0.15  # blobs this fraction or less from their usual spacing are evenly spaced
 _EVEN_SHARE = 0.75  # and the dashes or dots of a line this fraction of them, or more
+_MARKER_SPREAD = 0.5  # markers too few to span the plot reach across this much of it
 _COVERED = 0.9  # markers alone cover this fraction of their colour's pixels or more
 _THIN = 0.25  # this share of a curve's runs, or more, are no taller than its line
 _FRAME_SIDE = 0.05  # frame lines span this fraction of the plot's shorter side
@@ -2280,13 +2281,22 @@ def _common_colours(plot: Image) -> npt.NDArray[np.float64]:
     by antialiasing or compression is counted once. Each common colour but the
     background is then counted again from its own pixels, in narrower bins,
     and split if that finds two or more colours with enough pixels, such as
-    neighbouring colours of a colour map. The most common colour, the
-    background, is always returned.
+    neighbouring colours of a colour map. A colour with too few pixels to
+    span the plot is returned too if it draws markers spread across it, as
+    ``_spread_markers`` finds, as a scatter plot of few points does. The most
+    common colour, the background, is always returned.
     """
     pixels = plot.reshape(-1, 3)
     minimum = plot.shape[1] * _MIN_CURVE_FRACTION
     colours, totals, owners = _cluster(pixels, _BIN_WIDTH, _SAME_COLOUR)
-    found: list[tuple[npt.NDArray[np.float64], int]] = []
+    found: list[tuple[npt.NDArray[np.float64], int]] = [
+        (colours[index], totals[index])
+        for index in np.flatnonzero(totals[1:] < minimum) + 1
+        if _spread_markers(
+            (owners == index).reshape(plot.shape[:2]),
+            (owners != 0).reshape(plot.shape[:2]),
+        )
+    ]
     for index in np.flatnonzero(totals[1:] >= minimum) + 1:
         parts, sizes, _ = _cluster(
             pixels[owners == index], _FINE_BIN_WIDTH, _FINE_SAME_COLOUR
@@ -2297,6 +2307,66 @@ def _common_colours(plot: Image) -> npt.NDArray[np.float64]:
             found.append((colours[index], totals[index]))
     found.sort(key=lambda pair: -pair[1])
     return np.array([colours[0], *(colour for colour, _ in found)])
+
+
+def _spread_markers(
+    in_colour: npt.NDArray[np.bool_], ink: npt.NDArray[np.bool_]
+) -> bool:
+    """Return whether a colour's pixels are mostly markers spread across the plot.
+
+    They are if, less specks, ``_MIN_MARKERS`` or more of their blobs are
+    round and alike, as ``_markers_alone`` finds them, holding
+    ``_LONE_SHARE`` of the pixels or more; they reach across
+    ``_MARKER_SPREAD`` of the plot's width or more, as the keys of a legend,
+    stacked in a column, do not; and ``_MIN_MARKERS`` of them stand clear of
+    other ink, of which ``ink`` holds the pixels, as ``_stands_clear`` finds,
+    as the blends where a translucent line crosses a band do not.
+    """
+    labelled = cv2.connectedComponentsWithStats(
+        _without_specks(in_colour).astype(np.uint8)
+    )
+    blobs, stats = (np.asarray(part, dtype=np.intp) for part in labelled[1:3])
+    if len(stats) - 1 < _MIN_MARKERS:
+        return False
+    areas = stats[1:, cv2.CC_STAT_AREA]
+    sizes = stats[1:, [cv2.CC_STAT_WIDTH, cv2.CC_STAT_HEIGHT]].max(axis=1)
+    alike = _within(areas, _ALIKE_BLOBS) & _within(sizes, _ALIKE_BLOBS) & _round(blobs)
+    lefts = stats[1:, cv2.CC_STAT_LEFT][alike]
+    return bool(
+        np.count_nonzero(alike) >= _MIN_MARKERS
+        and areas[alike].sum() >= _LONE_SHARE * areas.sum()
+        and np.ptp(lefts) >= _MARKER_SPREAD * in_colour.shape[1]
+        and sum(
+            _stands_clear(blobs, ink, stats[label], int(label))
+            for label in np.flatnonzero(alike) + 1
+        )
+        >= _MIN_MARKERS
+    )
+
+
+def _stands_clear(
+    blobs: npt.NDArray[np.intp],
+    ink: npt.NDArray[np.bool_],
+    box: npt.NDArray[np.intp],
+    label: int,
+) -> bool:
+    """Return whether a blob stands clear of other ink, by its size or more.
+
+    It does if, beyond the blob and two pixels around it, as its blended
+    edge reaches, there are fewer pixels of ``ink`` within its size of it
+    than its size, as a line passing through it leaves twice as many.
+    ``box`` holds the blob's left column, top row, width and height.
+    """
+    left, top, width, height = (int(edge) for edge in box[:4])
+    reach = max(width, height)
+    around = (
+        slice(max(top - reach, 0), top + height + reach),
+        slice(max(left - reach, 0), left + width + reach),
+    )
+    own = cv2.dilate(
+        (blobs[around] == label).astype(np.uint8), np.ones((5, 5), np.uint8)
+    )
+    return bool(np.count_nonzero(ink[around] & (own == 0)) < reach)
 
 
 def _cluster(

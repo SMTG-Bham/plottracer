@@ -3302,3 +3302,29 @@ def test_reads_markers_centred_on_the_axes(
     rows = list(csv.DictReader(capsys.readouterr().out.splitlines()))
     found = np.array([(float(row["x"]), float(row["y"])) for row in rows])
     np.testing.assert_allclose(found, np.column_stack([x, y]), atol=0.03)
+
+
+def test_reads_few_markers_beside_a_legend_outside_the_plot(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Four dots a colour, too few to span the plot once its keys were painted out."""
+    figure = Figure(figsize=(12.2, 6.5), dpi=100)
+    axes = figure.subplots()
+    x = np.arange(4)
+    exports, imports = np.array([2.4, 3.5, 4.6, 7.7]), np.array([0.7, 0.8, 1.1, 2.0])
+    axes.plot(x, exports, "o", color="#00fa9a", markersize=8, label="exports")
+    axes.plot(x, imports, "o", color="#bdb76b", markersize=8, label="imports")
+    axes.set_xticks(x, [str(year) for year in range(1970, 1974)])
+    axes.set_ylim(0, 8)
+    for spine in axes.spines.values():
+        spine.set_color("#ebebeb")  # too pale to close the plot, as PlotQA's
+    axes.legend(loc="center left", bbox_to_anchor=(1.01, 0.5), frameon=False)
+    figure.subplots_adjust(right=0.8)
+    path = tmp_path / "few.png"
+    figure.savefig(path)
+
+    assert main([str(path), "-n", "2"]) == 0
+    rows = list(csv.DictReader(capsys.readouterr().out.splitlines()))
+    for name, values in (("exports", exports), ("imports", imports)):
+        own = [row for row in rows if row["series"] == name]
+        np.testing.assert_allclose([float(r["y"]) for r in own], values, atol=0.05)
