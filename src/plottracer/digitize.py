@@ -1046,11 +1046,12 @@ def find_marker_series(
     one that others share, under another series' marker, its marker is
     looked for again there, as ``_rethink`` does, and is otherwise probably
     hidden, as ``_missing`` finds it. The keys themselves are not markers,
-    if the legend lies in the plot area.
+    if the legend lies in the plot area. A colour's ink in the plot is that
+    within ``_KEY_HUES`` of it, as ``_hued`` keeps it, so that grey text is
+    not taken for the markers of a colour near grey, such as a brown.
 
     A legend key whose colour no other key has is scaled to the size of its
-    colour's markers in the plot, as ``_sized`` finds it, among the ink
-    within ``_KEY_HUES`` of the colour, as ``_hued`` keeps it, and that
+    colour's markers in the plot, as ``_sized`` finds it, and that
     colour's markers that the left or bottom edge of the plot area cuts
     through, which no marker found covers, are added, as ``_cut_markers``
     finds them.
@@ -1120,14 +1121,15 @@ def _marker_series(
     ]
     _warn_alike(keys, found)
     plot_offsets = _offsets(plot)
-    area = _ink_levels(plot_offsets, palette)
+    area = [
+        _hued(plot_offsets, palette[index], levels)
+        for index, levels in enumerate(_ink_levels(plot_offsets, palette))
+    ]
     # A key's colour shows its markers alone only if no other key has it.
     shared = Counter(key.colour for key in found)
     alone = [key.legend and shared[key.colour] == 1 for key in found]
     found = [
-        _sized(key, _hued(plot_offsets, palette[key.colour], area[key.colour]))
-        if own
-        else key
+        _sized(key, area[key.colour]) if own else key
         for key, own in zip(found, alone, strict=True)
     ]
     markers = [
@@ -3564,8 +3566,8 @@ def _sized(key: _Key, levels: npt.NDArray[np.float32]) -> _Key:
     """Return a legend key's marker at the size of its colour's markers in a plot.
 
     A legend may draw its markers smaller or larger than the plot does, as
-    PlotQA's do. If ``_MIN_MARKERS`` or more pieces of the key's colour in
-    the plot, ``levels`` giving its ink, are round and alike, as
+    PlotQA's do. If one or more pieces of the key's colour in the plot,
+    ``levels`` giving its ink, are round and alike, as
     ``_markers_alone`` finds markers, and their median size differs from
     the key's by more than ``_ALIKE_BLOBS``, the key's marker and mask are
     scaled to it.
@@ -3573,12 +3575,12 @@ def _sized(key: _Key, levels: npt.NDArray[np.float32]) -> _Key:
     ink = _without_specks(levels >= _CONTRAST / 255)
     labelled = cv2.connectedComponentsWithStats(ink.astype(np.uint8))
     blobs, stats = (np.asarray(part, dtype=np.intp) for part in labelled[1:3])
-    if len(stats) - 1 < _MIN_MARKERS:
+    if len(stats) == 1:
         return key
     areas = stats[1:, cv2.CC_STAT_AREA]
     sizes = stats[1:, [cv2.CC_STAT_WIDTH, cv2.CC_STAT_HEIGHT]].max(axis=1)
     alike = _within(areas, _ALIKE_BLOBS) & _within(sizes, _ALIKE_BLOBS) & _round(blobs)
-    if np.count_nonzero(alike) < _MIN_MARKERS:
+    if not np.any(alike):
         return key
     ratio = float(np.median(sizes[alike])) / key.size
     if 1 / _ALIKE_BLOBS <= ratio <= _ALIKE_BLOBS:

@@ -308,6 +308,11 @@
   scores such charts by name.
 - Tick labels read twice at one place, as OCR may read one, no longer stop the
   reading with a division by zero (#52).
+- With `-m`, a key's markers are matched in ink of its own hue, so grey text
+  is no longer matched for a key near grey, such as a brown, and a key is
+  scaled to its colour's markers in the plot even if there are only one or two
+  of them (#112). On the benchmark's PlotQA charts, markers mode rises from
+  0.743 to 0.758.
 
 ## 0.2.0 (2026-11-26)
 

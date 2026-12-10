@@ -1605,7 +1605,7 @@ def test_an_empty_colour_lies_no_depth_inside_itself() -> None:
     [
         (_discs([(100, 100), (300, 120), (500, 90)]), 13),  # 13 across: scaled
         (_discs([(100, 100), (300, 120), (500, 90)], radius=3), 7),  # like the key
-        (_discs([(100, 100), (300, 120)]), 7),  # too few to go by
+        (_discs([(100, 100)]), 13),  # one, in the key's own hue, is its marker
         (np.zeros((300, 1000), dtype=np.bool_), 7),
     ],
 )
