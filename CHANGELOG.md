@@ -371,6 +371,10 @@
 - The benchmark is measured again at 5ffead9: PlotQA dot-line charts score
   0.682 automatically, from 0.499, and 0.813 with marker hints, from 0.758,
   and all 202 charts 0.652, from 0.557.
+- The benchmark is measured again at cd84a58: ChartX line charts score 0.777
+  automatically, from 0.731, ChartX numeric line charts 0.532, from 0.513, and
+  all 202 charts 0.669, from 0.652, as a series that runs level is no longer
+  left out as a grid. PlotQA scores are unchanged.
 
 ## 0.2.0 (2026-11-26)
 
