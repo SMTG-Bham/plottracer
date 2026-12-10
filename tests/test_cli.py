@@ -3688,6 +3688,25 @@ def test_sizes_a_black_key_by_its_markers_not_a_title(
         np.testing.assert_allclose([float(r["y"]) for r in own], values, atol=0.05)
 
 
+@pytest.mark.parametrize("count", [25, 30])
+def test_sizes_keys_by_a_dense_level_row_of_markers(
+    count: int, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Markers in a row, close or touching in pairs, are no word's letters (#112)."""
+    figure = Figure(figsize=(6.4, 4), dpi=100)
+    axes = figure.subplots()
+    x = np.arange(count)
+    axes.plot(x, np.full(count, 5.0), "o", color="#1f77b4", ms=10, label="level")
+    axes.plot(x, 2 + np.cos(x / 4), "o", color="#000000", ms=10, label="wave")
+    axes.set_ylim(0, 7)
+    legend = axes.legend(loc="upper right", markerscale=0.6)
+    path = tmp_path / "dense.png"
+    figure.savefig(path)
+
+    assert main([str(path), *_key_hints(legend)]) == 0
+    assert f"markers found in each series: {count}, {count}" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize(
     ("form", "months", "suffix"),
     [

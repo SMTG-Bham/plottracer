@@ -357,7 +357,8 @@
 - In markers mode, a legend key of the colour of a title within the plot's
   area, such as black, is sized by the plot's markers again, not by the
   title's round letters and the dots of its i's, which left it too small to
-  find any marker (#112).
+  find any marker. Markers in a row, as of a dense level series, even
+  touching in pairs, are not taken for a word's letters (#112).
 - When no tick labels are found, each label beside the axes is enlarged and
   read alone in images of any size, not only in small ones, as OCR misses lone
   digits, such as PlotQA's y labels of 0, 2, 4; the labels are found beyond

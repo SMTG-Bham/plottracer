@@ -124,6 +124,7 @@ _KEY_WIDE = 1.5  # a key this many times as wide as tall may have a line through
 _KEY_LINE = 3  # the line runs on this many pixels or more beyond the key's marker
 _KEY_LINE_LEVEL = 0.25  # its pixels this far from the line's level are the marker's
 _KEY_ALIKE = 5  # key colours this many degrees apart or less are one colour
+_ALIKE_LETTERS = 1.2  # markers in a row differ in size by this many times or less
 _LETTER_GAP = 0.5  # letters of a word lie this many times their height apart or less
 _KEY_SPREAD = 0.9  # the share of a key's strongest pixels whose angle is its spread
 _KEY_HUES = 10  # a colour's ink in a plot lies at most this many degrees from it
@@ -3606,7 +3607,8 @@ def _sized(key: _Key, levels: npt.NDArray[np.float32]) -> _Key:
     the key's by more than ``_ALIKE_BLOBS``, the key's marker and mask are
     scaled to it. Pieces that are letters, as ``_lettered`` finds them, such
     as the round letters of a title of the key's colour within the plot,
-    are left out.
+    are left out, unless that leaves none alike, as when markers so close
+    that they touch in pairs make every round one seem a letter.
     """
     ink = _without_specks(levels >= _CONTRAST / 255)
     labelled = cv2.connectedComponentsWithStats(ink.astype(np.uint8))
@@ -3615,12 +3617,16 @@ def _sized(key: _Key, levels: npt.NDArray[np.float32]) -> _Key:
         return key
     areas = stats[1:, cv2.CC_STAT_AREA]
     sizes = stats[1:, [cv2.CC_STAT_WIDTH, cv2.CC_STAT_HEIGHT]].max(axis=1)
-    alike = _round(blobs) & ~_lettered(stats[1:])
-    if np.any(alike):
-        alike[alike] = _within(areas[alike], _ALIKE_BLOBS) & _within(
-            sizes[alike], _ALIKE_BLOBS
-        )
-    if not np.any(alike):
+    rounded = _round(blobs)
+    for chosen in (rounded & ~_lettered(stats[1:], rounded), rounded):
+        alike = chosen.copy()
+        if np.any(alike):
+            alike[alike] = _within(areas[alike], _ALIKE_BLOBS) & _within(
+                sizes[alike], _ALIKE_BLOBS
+            )
+        if np.any(alike):
+            break
+    else:
         return key
     ratio = float(np.median(sizes[alike])) / key.size
     if 1 / _ALIKE_BLOBS <= ratio <= _ALIKE_BLOBS:
@@ -3635,15 +3641,23 @@ def _sized(key: _Key, levels: npt.NDArray[np.float32]) -> _Key:
     return replace(key, shape=shape, mask=mask, size=round(key.size * ratio))
 
 
-def _lettered(stats: npt.NDArray[np.intp]) -> npt.NDArray[np.bool_]:
-    """Return which pieces of ink lie by another, as letters of a word do.
+def _lettered(
+    stats: npt.NDArray[np.intp], rounded: npt.NDArray[np.bool_]
+) -> npt.NDArray[np.bool_]:
+    """Return which pieces of ink are letters, joined in words.
 
     ``stats`` are the pieces' boxes, as ``cv2.connectedComponentsWithStats``
-    gives them. A piece is a letter if another overlaps at least half of its
+    gives them, and ``rounded`` which are round, as ``_round`` finds them.
+    Pieces lie by each other if one overlaps at least half of the other's
     rows, and lies at most ``_LETTER_GAP`` times its height to its left or
-    right, as markers spread along a plot seldom do; or if another overlaps
-    at least half of its columns, and lies at most ``_LETTER_GAP`` times the
-    taller one's height above or below it, as the dot of an i does.
+    right, as markers spread along a plot seldom do, or overlaps at least
+    half of its columns, and lies at most ``_LETTER_GAP`` times the taller
+    one's height above or below it, as the dot of an i does. Pieces linked
+    so are a word, and its pieces letters, if any of them is not round, as
+    nearly every word has an n, a t or a stem, or their widths or heights
+    differ by more than ``_ALIKE_LETTERS`` times, as an o's and a d's do,
+    while the markers of a dense level series, lying in a row so, are all
+    round and alike.
     """
     left, top = stats[:, cv2.CC_STAT_LEFT], stats[:, cv2.CC_STAT_TOP]
     wide, tall = stats[:, cv2.CC_STAT_WIDTH], stats[:, cv2.CC_STAT_HEIGHT]
@@ -3656,8 +3670,24 @@ def _lettered(stats: npt.NDArray[np.intp]) -> npt.NDArray[np.bool_]:
     taller = np.maximum(tall[:, None], tall)
     above = (2 * columns >= wide[:, None]) & (down <= _LETTER_GAP * taller)
     near = beside | above
-    np.fill_diagonal(near, val=False)
-    return np.asarray(near.any(axis=1))
+    near |= near.T
+    word = np.arange(len(stats))
+    changed = True
+    while changed:  # each piece takes the least label of those it is linked to
+        linked = np.where(near, word[None, :], len(stats)).min(axis=1)
+        least = np.minimum(word, linked)
+        changed = bool(np.any(least != word))
+        word = least
+    sizes = np.bincount(word, minlength=len(stats))
+    unround = np.bincount(word, weights=~rounded, minlength=len(stats)) > 0
+    unlike = np.zeros(len(stats), dtype=bool)
+    for extent in (wide, tall):
+        most = np.zeros(len(stats))
+        least = np.full(len(stats), np.inf)
+        np.maximum.at(most, word, extent)
+        np.minimum.at(least, word, extent)
+        unlike |= most > _ALIKE_LETTERS * least
+    return np.asarray((sizes[word] > 1) & (unround | unlike)[word])
 
 
 def _key_marker(
