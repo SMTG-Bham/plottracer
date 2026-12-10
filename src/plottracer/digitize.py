@@ -110,6 +110,7 @@ _MIN_CLEAR = 2  # of markers too few to span the plot, this many stand clear or 
 _MARKER_SPREAD = 0.25  # markers too few to span the plot reach across this much of it
 _BLOCK = 1 << 18  # pixels worked on at a time, to bound the memory each takes
 _COVERED = 0.9  # markers alone cover this fraction of their colour's pixels or more
+_ON_LINE = 0.9  # markers this share of which lie on a line of their colour mark it
 _THIN = 0.25  # this share of a curve's runs, or more, are no taller than its line
 _FRAME_SIDE = 0.05  # frame lines span this fraction of the plot's shorter side
 _FRAME_CONTRAST = 32  # its lines differ from the background by this much or more
@@ -3009,7 +3010,9 @@ def _styled(
     See ``trace_series`` for what the curves are. Markers, by ``_blobs``,
     taking the line to be as wide as ``_THIN`` of the runs of the colour's
     pixels are tall, are left out of the pixels that make the curves, and,
-    if there are curves too, come first, as a series of their own. The
+    if there are curves too, come first, as a series of their own, unless
+    they mark points of the curves, as ``_on_lines`` finds, when the curves
+    alone are the series. The
     curve's pixels are in a part of an image ``height`` pixels tall, from
     its top left ``corner``.
     """
@@ -3028,23 +3031,50 @@ def _styled(
     curves = _curves([track for track in tracks if track.span >= minimum])
     described = [_described(curve, at, hidden) for curve in curves]
     found = []
+    traced = [_points(curve, at, left, top, height) for curve in curves]
     if len(centres) and curves:
         # The centre of the pixel in column c and row r is at
         # (c + 0.5, height - r - 0.5).
         points = centres * (1, -1) + (left + 0.5, height - top - 0.5)
         series = Series(colour, "markers", size, points[np.argsort(points[:, 0])])
-        found.append((series, float(np.count_nonzero(marked))))
+        if not _on_lines(series.points, traced, size):
+            found.append((series, float(np.count_nonzero(marked))))
     if len(found) + len(curves) > 1:
         return found + [
             (
-                Series(colour, style, width, _points(curve, at, left, top, height)),
+                Series(colour, style, width, points),
                 sum(track.pixels for track in curve),
             )
-            for curve, (style, width) in zip(curves, described, strict=True)
+            for curve, points, (style, width) in zip(
+                curves, traced, described, strict=True
+            )
         ]
     alone: tuple[Style, float] = described[0] if described else ("markers", 0.0)
     series = Series(colour, *alone, _follow(in_colour, left, top, height))
     return [(series, float(np.count_nonzero(in_curve)))]
+
+
+def _on_lines(
+    markers: npt.NDArray[np.float64],
+    lines: Sequence[npt.NDArray[np.float64]],
+    size: float,
+) -> bool:
+    """Return whether markers mark points of lines, as a line with markers draws.
+
+    They do if ``_ON_LINE`` of them or more lie within half their ``size``
+    of where one of the lines runs at their x, so that the lines give their
+    values, as markers drawn on a line do; markers scattered about a line
+    fitted to them do not. A line stops at the edge of the markers at its
+    ends, so a marker within its size beyond an end is taken at that end.
+    """
+    near = np.zeros(len(markers), dtype=np.bool_)
+    for line in lines:
+        order = np.argsort(line[:, 0])
+        xs, ys = line[order, 0], line[order, 1]
+        across = np.interp(markers[:, 0], xs, ys)  # level beyond its ends
+        beside = (markers[:, 0] >= xs[0] - size) & (markers[:, 0] <= xs[-1] + size)
+        near |= beside & (np.abs(across - markers[:, 1]) <= size / 2)
+    return bool(np.count_nonzero(near) >= _ON_LINE * len(markers))
 
 
 def _blobs(

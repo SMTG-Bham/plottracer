@@ -285,6 +285,14 @@
   character, while a decimal point, beside the digits, still counts (#52).
   Automatic mode's mean numeric F1 on the 102 PlotQA charts rises from 0.245
   to 0.499.
+- A line drawn with markers on it, as `"o-"` draws one, is one series, the
+  line, so that `-n` counts it once; markers scattered about a line of their
+  colour, such as data about a fit, are still a series of their own (#52). On
+  the benchmark's ChartX charts, 11 such charts had a line counted twice and
+  another series left out.
+- When `-n` asks for more curves than are left once reference lines are taken
+  out, they are looked for again with them, as a nearly level series looks
+  like one, and a notice says so (#55).
 
 ## 0.2.0 (2026-11-26)
 

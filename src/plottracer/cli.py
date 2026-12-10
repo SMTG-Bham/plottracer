@@ -1188,6 +1188,7 @@ def _trace(
                 arguments.record,
             )
     objects = reference_objects(traced, origin, plot.calibration)
+    referenced = traced  # with its reference lines, if -n needs them as curves
     if objects:
         for obj in objects:
             _notice(
@@ -1232,7 +1233,8 @@ def _trace(
         options = [_written(selector) for selector in selectors]
         colours = _distinct(inks)
     else:
-        found, options = _found_series(traced, origin, arguments, plot.name)
+        kept = referenced if objects else None
+        found, options = _found_beside_references(traced, kept, origin, arguments, plot)
         curves = [_rows(series) for series in found]
         inks = [series.colour for series in found]
         styles = [series.style for series in found]
@@ -1275,6 +1277,43 @@ def _trace(
         else None
     )
     return curves, colours, rings, bars, ranges, sides
+
+
+def _found_beside_references(
+    image: Image,
+    kept: Image | None,
+    origin: Point,
+    arguments: argparse.Namespace,
+    plot: _Plot,
+) -> tuple[list[Series], list[str]]:
+    """Return the series that -n finds, taking reference lines for curves if need be.
+
+    A series that runs level across the plot looks like a reference line,
+    and is left out of ``image`` as one; ``kept`` is the image with them,
+    or None if it had none. If -n asks for more series than ``image``
+    holds, they are looked for in ``kept``, with its grid removed if
+    --remove-grid asks, and if they are found there, a notice says so; if
+    not, the error is that of ``image``.
+    """
+    try:
+        return _found_series(image, origin, arguments, plot.name)
+    except ValueError:
+        if kept is None or not arguments.series:
+            raise
+        if arguments.remove_grid:
+            kept = remove_grid(kept)
+        try:
+            found = _found_series(kept, origin, arguments, plot.name)
+        except ValueError:
+            pass
+        else:
+            message = (
+                f"{_prefix(plot.name)}took reference lines for curves, as "
+                f"-n {arguments.series} asks for more curves than are left without them"
+            )
+            _notice(message, arguments.record)
+            return found
+        raise
 
 
 def _found_series(

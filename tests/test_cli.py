@@ -3646,3 +3646,68 @@ def test_reads_an_x_axis_labelled_with_dates(
     replay = shlex.split(json.loads(sidecar.read_text())["reproduce"])
     assert main(replay[1:]) == 0
     assert capsys.readouterr().out == captured.out
+
+
+def test_takes_markers_on_a_line_as_that_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A line drawn with markers is one series, so -n counts it once (#52)."""
+    figure = Figure(figsize=(6.4, 4), dpi=100)
+    axes = figure.subplots()
+    x = np.arange(5)
+    axes.plot(x, [20, 22, 21, 23, 25], "o--", color="green")
+    axes.plot(x, [2, 3, 4, 5, 6], "^-", color="red")
+    axes.set_ylim(0, 27)
+    path = tmp_path / "marked.png"
+    figure.savefig(path)
+
+    assert main([str(path), "-n", "2"]) == 0
+    captured = capsys.readouterr()
+    colours = next(line for line in captured.err.splitlines() if "colours:" in line)
+    assert sorted(colours.split()[3::2]) == ["008000", "ff0000"]  # neither markers
+    rows = list(csv.reader(captured.out.splitlines()))[1:]
+    assert {row[0] for row in rows} == {"1", "2"}
+
+
+def test_keeps_markers_scattered_about_a_line_of_their_colour(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Data and the line fitted to them, in one colour, are two series."""
+    figure = Figure(figsize=(6.4, 4), dpi=100)
+    axes = figure.subplots()
+    x = np.linspace(0, 10, 12)
+    noise = np.array([1.5, -1.2, 1.8, -1.6, 1.3, -1.9, 1.4, -1.5, 1.7, -1.3, 1.6, -1.4])
+    axes.plot(x, 2 * x + 3 + noise, "o", color="C0")
+    axes.plot(x, 2 * x + 3, "-", color="C0")
+    path = tmp_path / "fitted.png"
+    figure.savefig(path)
+
+    assert main([str(path), "-n", "2"]) == 0
+    assert ":markers -c 1f77b4:solid" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("extra", [[], ["--remove-grid"]])
+def test_takes_a_level_series_for_a_curve_when_n_asks_for_it(
+    extra: list[str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A level series looks like a reference line, unless -n needs it for a curve."""
+    figure = Figure(figsize=(6.4, 4), dpi=100)
+    axes = figure.subplots()
+    x = np.arange(2001, 2005)
+    axes.plot(x, [30, 34, 31, 36], "o-", color="red")
+    axes.plot(x, [20, 22, 25, 21], "s-", color="blue")
+    # Nearly level, as a reference line is, though dotted and with markers.
+    axes.plot(x, [2.3, 2.5, 2.7, 2.9], "D:", color="green")
+    axes.set(xticks=x, ylim=(0, 40))
+    path = tmp_path / "level.png"
+    figure.savefig(path)
+
+    assert main([str(path), "-n", "3", *extra]) == 0
+    captured = capsys.readouterr()
+    assert "took reference lines for curves, as -n 3 asks" in captured.err
+    rows = list(csv.reader(captured.out.splitlines()))[1:]
+    level = [float(y) for name, _, y in rows if name == "3"]
+    assert 2.2 < min(level) < max(level) < 3
+
+    assert main([str(path), "-n", "5"]) == 1  # too many, either way
+    assert "found only 2 of 5 curves" in capsys.readouterr().err

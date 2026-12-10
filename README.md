@@ -403,6 +403,13 @@ inch, each curve lies within 0.005 of the y-axis range of the true curve in
 98% of the columns, and two black lines that cross, as an X, keep to their own
 lines.
 
+A coloured line drawn level across the plot is taken for a reference line,
+as `axhline` draws one, and left out of the curves, with a notice such as
+`reference line at y = 3 (-c 008000)`. A series that runs nearly level looks
+the same, so if `-n` asks for more curves than are left without the
+reference lines, they are looked for again with them, and a notice says
+`took reference lines for curves`.
+
 In a PDF file, the style is read exactly from the dashes that each line is
 drawn with, a dash at most two line widths long being a dot, and lines of
 other widths, or drawn apart, are curves of their own:
@@ -425,9 +432,12 @@ fitted to them, gives the markers first, as a series of their own in the style
 `markers`, with a point at the middle of each marker, and then the line. On a
 plot of 19 points scattered about a fitted line, all in one colour, `-n 2`
 gives the 19 points, each within a pixel, and the line, within 0.005 of the
-y-axis range in 99% of the columns. In a PDF file, likewise, a line in the
-colour of markers is a curve of its own unless it passes through the markers
-alone, as a line joining them does.
+y-axis range in 99% of the columns. A line that runs through its markers,
+as one drawn with `"o-"` does, is one series, the line, so that `-n` counts
+it once: nine in ten of the markers or more lie within half a marker of the
+line. In a PDF file, likewise, a line in the colour of markers is a curve
+of its own unless it passes through the markers alone, as a line joining
+them does.
 
 A colour drawn with markers alone, as in a scatter plot, gives a point at the
 middle of each marker, in the style `markers`, without options and with `-n`
