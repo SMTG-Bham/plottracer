@@ -3814,8 +3814,20 @@ def test_keeps_markers_scattered_about_a_line_of_their_colour(
 
 
 @pytest.mark.parametrize("extra", [[], ["--remove-grid"]])
+@pytest.mark.parametrize(
+    "level",
+    [
+        # Nearly level, as a reference line is, though dotted and with markers.
+        ([2.3, 2.5, 2.7, 2.9], "D:", "green"),
+        # Level, as one grid line is, as in ChartX's line_num_496 (#55).
+        ([2.6, 2.6, 2.6, 2.6], "-", "#f4b400"),
+    ],
+)
 def test_takes_a_level_series_for_a_curve_when_n_asks_for_it(
-    extra: list[str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    level: tuple[list[float], str, str],
+    extra: list[str],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A level series looks like a reference line, unless -n needs it for a curve."""
     figure = Figure(figsize=(6.4, 4), dpi=100)
@@ -3823,8 +3835,8 @@ def test_takes_a_level_series_for_a_curve_when_n_asks_for_it(
     x = np.arange(2001, 2005)
     axes.plot(x, [30, 34, 31, 36], "o-", color="red")
     axes.plot(x, [20, 22, 25, 21], "s-", color="blue")
-    # Nearly level, as a reference line is, though dotted and with markers.
-    axes.plot(x, [2.3, 2.5, 2.7, 2.9], "D:", color="green")
+    values, style, colour = level
+    axes.plot(x, values, style, color=colour)
     axes.set(xticks=x, ylim=(0, 40))
     path = tmp_path / "level.png"
     figure.savefig(path)
@@ -3833,8 +3845,8 @@ def test_takes_a_level_series_for_a_curve_when_n_asks_for_it(
     captured = capsys.readouterr()
     assert "took reference lines for curves, as -n 3 asks" in captured.err
     rows = list(csv.reader(captured.out.splitlines()))[1:]
-    level = [float(y) for name, _, y in rows if name == "3"]
-    assert 2.2 < min(level) < max(level) < 3
+    found = [float(y) for name, _, y in rows if name == "3"]
+    assert 2.2 < min(found) <= max(found) < 3
 
     assert main([str(path), "-n", "5"]) == 1  # too many, either way
     assert "found only 2 of 5 curves" in capsys.readouterr().err

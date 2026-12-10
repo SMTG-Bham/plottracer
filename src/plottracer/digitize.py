@@ -80,6 +80,7 @@ _OPEN_RING = 0.75  # a thick line has background around this much of it or more
 _LEVEL_EDGE = 0.25  # bars or areas end this fraction of their columns at one row
 _BAR_SLACK = 2  # the edges and sizes of bars this many pixels apart or less are alike
 _LINE_SPAN = 0.6  # straight lines across this fraction of the plot are grid lines
+_SOLID = 0.9  # a line its colour covers this fraction of, or more, is solid
 _LINE_GAP = 13  # and their gaps, such as dashes or curves over them, are this short
 _BACKGROUND_SHARE = 1 / 3  # a background has this many pixels of a fill's, or more
 _EDGE_END = 0.02  # a fill behind the plot covers this much of each end of its top
@@ -2380,7 +2381,10 @@ def _draws_grid(in_colour: npt.NDArray[np.bool_]) -> bool:
     The lines are horizontal or vertical, and run across at least
     ``_LINE_SPAN`` of the plot area, as grid lines do, with gaps of up to
     ``_LINE_GAP`` pixels, where curves drawn over them break them or they
-    are dashed.
+    are dashed. One solid line alone, the colour covering ``_SOLID`` of it
+    or more, is not a grid but a series that runs level, or a reference
+    line, which ``references`` finds; one dashed line is drawn as a grid
+    line or a threshold is.
     """
     height, width = in_colour.shape
     mask = in_colour.astype(np.uint8)
@@ -2397,8 +2401,11 @@ def _draws_grid(in_colour: npt.NDArray[np.bool_]) -> bool:
                 closed, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, span)
             )
         )
-    on_lines = np.count_nonzero(in_colour & (cv2.bitwise_or(*lines) > 0))
-    return bool(2 * on_lines > np.count_nonzero(mask))
+    lined = cv2.bitwise_or(*lines)
+    on_lines = np.count_nonzero(in_colour & (lined > 0))
+    count = sum(cv2.connectedComponents(line)[0] - 1 for line in lines)
+    solid = on_lines >= _SOLID * np.count_nonzero(lined)
+    return bool(not (count == 1 and solid) and 2 * on_lines > np.count_nonzero(mask))
 
 
 def _common_colours(plot: Image) -> npt.NDArray[np.float64]:

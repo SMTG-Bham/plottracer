@@ -362,6 +362,10 @@
   read alone in images of any size, not only in small ones, as OCR misses lone
   digits, such as PlotQA's y labels of 0, 2, 4; the labels are found beyond
   tick marks outside the axes, and a label's digits are kept together (#52).
+- A colour drawn in one solid line across the plot, rather than in two or
+  more or a dashed one, is no longer left out as a grid's, so a series that
+  runs perfectly level is found when -n asks for it, as it is when nearly
+  level (#55).
 
 ## 0.2.0 (2026-11-26)
 

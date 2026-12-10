@@ -563,6 +563,17 @@ def test_find_colours_skips_dashed_lines_across_the_plot() -> None:
         find_colours(image, 2, calibration.origin)
 
 
+@pytest.mark.parametrize("dash", [7, 13])  # dashed, or solid
+def test_find_colours_takes_a_lone_level_line_for_a_curve(dash: int) -> None:
+    """A plot's only line, level across it, is its curve, solid or dashed (#55)."""
+    image, calibration = synthetic_plot(curves=[])
+    row = to_row(ORIGIN[1] + 2.5 * PIXELS_PER_UNIT[1])
+    for column in range(ORIGIN[0], WIDTH, 13):
+        cv2.line(image, (column, row), (column + dash, row), ORANGE, 2)
+
+    assert find_colours(image, 1, calibration.origin) == [ORANGE]
+
+
 def test_find_colours_says_what_it_found_and_what_it_left_out() -> None:
     image, calibration = synthetic_plot(
         grid=100, curves=[(PALE_BLUE, curve), (BLACK, rising)]
