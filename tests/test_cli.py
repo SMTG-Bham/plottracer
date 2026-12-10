@@ -3847,3 +3847,34 @@ def test_gives_grouped_bars_and_error_bars_at_their_categories(
     assert [row["x"] for row in rows] == regions
     lows = [float(row["y_low"]) for row in rows]
     np.testing.assert_allclose(lows, [2.5, 4.5, 3.5, 5.5], atol=0.05)
+
+
+def test_finds_two_markers_of_a_brown_key_under_a_grey_title(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Grey letters lie near a brown, but are not its markers (#112).
+
+    Two markers are few to size the key by, and the key is smaller than
+    they are, as in PlotQA.
+    """
+    figure = Figure(figsize=(6.4, 4), dpi=100)
+    axes = figure.subplots()
+    x = np.arange(2)
+    for offset, colour in ((3, "#a52a2a"), (6, "#1f77b4")):
+        axes.plot(x, offset + x, "o", color=colour, ms=9, label=colour)
+    axes.set_title("Proportion of people over 60 in each region", color="#444444")
+    legend = axes.legend(loc="center right", markerscale=0.6)
+    path = tmp_path / "brown.png"
+    figure.savefig(path)
+    hints = []
+    for handle in legend.legend_handles:
+        assert handle is not None
+        box = handle.get_window_extent()
+        hints += ["-m", f"{(box.x0 + box.x1) / 2:g},{(box.y0 + box.y1) / 2:g}"]
+
+    assert main([str(path), *hints]) == 0
+    captured = capsys.readouterr()
+    assert "markers found in each series: 2, 2" in captured.err
+    rows = list(csv.DictReader(captured.out.splitlines()))
+    ys = sorted(round(float(row["y"])) for row in rows)
+    assert ys == [3, 4, 6, 7]
