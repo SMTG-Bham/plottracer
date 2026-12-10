@@ -251,7 +251,7 @@
   yet read as dates.
 - Tracing takes much less memory: a 9.2-megapixel image peaks at 0.75 GB
   rather than 1.84 GB, as colours are matched a block of rows at a time (#65).
-  The CLI now refuses an image only if it would take more than about 80 bytes
+  The CLI now refuses an image only if it would take more than about 100 bytes
   per pixel of the memory available, rather than 200.
 - A few markers a colour are found when one of them is overlapped by another
   colour's, or when they reach across a quarter of the plot, as on PlotQA's
