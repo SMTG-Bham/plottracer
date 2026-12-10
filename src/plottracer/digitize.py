@@ -123,6 +123,7 @@ _KEY_WIDE = 1.5  # a key this many times as wide as tall may have a line through
 _KEY_LINE = 3  # the line runs on this many pixels or more beyond the key's marker
 _KEY_LINE_LEVEL = 0.25  # its pixels this far from the line's level are the marker's
 _KEY_ALIKE = 5  # key colours this many degrees apart or less are one colour
+_LETTER_GAP = 0.5  # letters of a word lie this many times their height apart or less
 _KEY_SPREAD = 0.9  # the share of a key's strongest pixels whose angle is its spread
 _KEY_HUES = 10  # a colour's ink in a plot lies at most this many degrees from it
 _INK_ANGLE = 20  # ink lies this many degrees or less from its colour
@@ -3596,7 +3597,9 @@ def _sized(key: _Key, levels: npt.NDArray[np.float32]) -> _Key:
     ``levels`` giving its ink, are round, and alike among the round ones,
     as ``_markers_alone`` finds markers, and their median size differs from
     the key's by more than ``_ALIKE_BLOBS``, the key's marker and mask are
-    scaled to it.
+    scaled to it. Pieces that are letters, as ``_lettered`` finds them, such
+    as the round letters of a title of the key's colour within the plot,
+    are left out.
     """
     ink = _without_specks(levels >= _CONTRAST / 255)
     labelled = cv2.connectedComponentsWithStats(ink.astype(np.uint8))
@@ -3605,7 +3608,7 @@ def _sized(key: _Key, levels: npt.NDArray[np.float32]) -> _Key:
         return key
     areas = stats[1:, cv2.CC_STAT_AREA]
     sizes = stats[1:, [cv2.CC_STAT_WIDTH, cv2.CC_STAT_HEIGHT]].max(axis=1)
-    alike = _round(blobs)
+    alike = _round(blobs) & ~_lettered(stats[1:])
     if np.any(alike):
         alike[alike] = _within(areas[alike], _ALIKE_BLOBS) & _within(
             sizes[alike], _ALIKE_BLOBS
@@ -3623,6 +3626,31 @@ def _sized(key: _Key, levels: npt.NDArray[np.float32]) -> _Key:
         for part in (key.shape, key.mask)
     )
     return replace(key, shape=shape, mask=mask, size=round(key.size * ratio))
+
+
+def _lettered(stats: npt.NDArray[np.intp]) -> npt.NDArray[np.bool_]:
+    """Return which pieces of ink lie by another, as letters of a word do.
+
+    ``stats`` are the pieces' boxes, as ``cv2.connectedComponentsWithStats``
+    gives them. A piece is a letter if another overlaps at least half of its
+    rows, and lies at most ``_LETTER_GAP`` times its height to its left or
+    right, as markers spread along a plot seldom do; or if another overlaps
+    at least half of its columns, and lies at most ``_LETTER_GAP`` times the
+    taller one's height above or below it, as the dot of an i does.
+    """
+    left, top = stats[:, cv2.CC_STAT_LEFT], stats[:, cv2.CC_STAT_TOP]
+    wide, tall = stats[:, cv2.CC_STAT_WIDTH], stats[:, cv2.CC_STAT_HEIGHT]
+    right, bottom = left + wide, top + tall
+    rows = np.minimum(bottom[:, None], bottom) - np.maximum(top[:, None], top)
+    columns = np.minimum(right[:, None], right) - np.maximum(left[:, None], left)
+    across = np.maximum(left - right[:, None], left[:, None] - right)
+    down = np.maximum(top - bottom[:, None], top[:, None] - bottom)
+    beside = (2 * rows >= tall[:, None]) & (across <= _LETTER_GAP * tall[:, None])
+    taller = np.maximum(tall[:, None], tall)
+    above = (2 * columns >= wide[:, None]) & (down <= _LETTER_GAP * taller)
+    near = beside | above
+    np.fill_diagonal(near, val=False)
+    return np.asarray(near.any(axis=1))
 
 
 def _key_marker(

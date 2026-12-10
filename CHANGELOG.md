@@ -354,6 +354,10 @@
   placed on their own ink, not by their characters' share of the line. A
   legend key is no longer taken from a character of a word beside it on the
   same line (#69).
+- In markers mode, a legend key of the colour of a title within the plot's
+  area, such as black, is sized by the plot's markers again, not by the
+  title's round letters and the dots of its i's, which left it too small to
+  find any marker (#112).
 
 ## 0.2.0 (2026-11-26)
 

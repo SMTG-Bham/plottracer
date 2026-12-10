@@ -3655,6 +3655,39 @@ def test_finds_markers_drawn_larger_than_their_legend_keys(
         np.testing.assert_allclose([float(r["y"]) for r in own], values, atol=0.05)
 
 
+def test_sizes_a_black_key_by_its_markers_not_a_title(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A black title within the plot's area does not size a black key (#112).
+
+    Without a top spine, PlotQA's title lies within the area searched for
+    markers, and its round letters, nearly the key's size, outnumber the
+    markers.
+    """
+    figure = Figure(figsize=(6.4, 4), dpi=100)
+    axes = figure.subplots()
+    x = np.arange(5)
+    low, high = np.array([1.1, 1.3, 1.6, 1.5, 1.2]), np.array([1.3, 1.4, 1.4, 1.8, 1.5])
+    for values, colour, name in (
+        (high, "#008080", "exports"),
+        (low, "#000000", "imports"),
+    ):
+        axes.plot(x, values, "o", color=colour, ms=10, label=name)
+    axes.set(xlim=(-0.5, 4.5), ylim=(0, 2.2))
+    axes.spines[["top", "right"]].set_visible(False)
+    axes.text(0, 2.1, "Trade statistics of Indonesia and Latin America", fontsize=12)
+    legend = axes.legend(loc="lower right", markerscale=0.6)
+    path = tmp_path / "titled.png"
+    figure.savefig(path)
+
+    assert main([str(path), *_key_hints(legend)]) == 0
+    rows = list(csv.DictReader(capsys.readouterr().out.splitlines()))
+    for name, values in (("exports", high), ("imports", low)):
+        own = [row for row in rows if row["series"] == name]
+        np.testing.assert_allclose([float(r["x"]) for r in own], x, atol=0.05)
+        np.testing.assert_allclose([float(r["y"]) for r in own], values, atol=0.05)
+
+
 @pytest.mark.parametrize(
     ("form", "months", "suffix"),
     [
